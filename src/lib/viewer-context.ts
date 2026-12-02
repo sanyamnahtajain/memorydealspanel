@@ -13,6 +13,8 @@ export const CONTEXT_SLICES = {
   priceLabels: "priceLabels",
   /** Units in the cart — for cached pages (home) whose shell has no count. */
   cartCount: "cartCount",
+  /** The customer's own orders / requests summary (renewal dialog). */
+  history: "history",
 } as const;
 
 export type ContextSlice = (typeof CONTEXT_SLICES)[keyof typeof CONTEXT_SLICES];

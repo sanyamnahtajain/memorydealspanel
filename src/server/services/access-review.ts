@@ -1,4 +1,5 @@
 import { prisma } from "@/server/db";
+import { orderPayablePaise } from "@/server/services/orders";
 import {
   ACCESS_REVIEW_POLICY,
   buildTrail,
@@ -30,7 +31,7 @@ export async function getAccessReviews(
   // The trail only needs the recent past; a year is far more than six points.
   const trailSince = new Date(now.getTime() - 365 * 86_400_000);
 
-  const [ordersByStatus, recentOrders, grants, rejections, views, orderDates] = await Promise.all([
+  const [ordersByStatus, recentOrders, grants, requestsByStatus, views, orderRows] = await Promise.all([
     prisma.order.groupBy({
       by: ["customerId", "status"],
       where: { customerId: { in: ids } },
@@ -47,8 +48,8 @@ export async function getAccessReviews(
       select: { customerId: true, approvedAt: true, grantedBy: true },
     }),
     prisma.accessRequest.groupBy({
-      by: ["customerId"],
-      where: { customerId: { in: ids }, status: "REJECTED" },
+      by: ["customerId", "status"],
+      where: { customerId: { in: ids } },
       _count: { _all: true },
     }),
     prisma.pageView.groupBy({
@@ -56,9 +57,16 @@ export async function getAccessReviews(
       where: { customerId: { in: ids }, createdAt: { gte: since } },
       _count: { _all: true },
     }),
+    // Every real order (lifetime value) — also the trail's order points.
     prisma.order.findMany({
-      where: { customerId: { in: ids }, status: { not: "CANCELLED" }, placedAt: { gte: trailSince } },
-      select: { customerId: true, placedAt: true },
+      where: { customerId: { in: ids }, status: { not: "CANCELLED" } },
+      select: {
+        customerId: true,
+        placedAt: true,
+        subtotalPaise: true,
+        grandTotalPaise: true,
+        deliveryChargePaise: true,
+      },
     }),
   ]);
 
@@ -86,7 +94,12 @@ export async function getAccessReviews(
     }
   }
   for (const row of recentOrders) get(row.customerId).ordersRecent = row._count._all;
-  for (const row of rejections) get(row.customerId).rejectionsTotal = row._count._all;
+  for (const row of requestsByStatus) {
+    const h = get(row.customerId);
+    h.requestsTotal += row._count._all;
+    if (row.status === "REJECTED") h.rejectionsTotal += row._count._all;
+  }
+  for (const o of orderRows) get(o.customerId).valueTotalPaise += orderPayablePaise(o);
   for (const row of views) {
     if (row.customerId) get(row.customerId).viewsRecent = row._count._all;
   }
@@ -117,7 +130,8 @@ export async function getAccessReviews(
     approvalsBy.set(grant.customerId, list);
   }
   const ordersBy = new Map<string, string[]>();
-  for (const o of orderDates) {
+  for (const o of orderRows) {
+    if (o.placedAt < trailSince) continue;
     const list = ordersBy.get(o.customerId) ?? [];
     list.push(o.placedAt.toISOString());
     ordersBy.set(o.customerId, list);

@@ -17,6 +17,8 @@
  *       { order: [...] } / { url, count } ... → field-name list fallback
  */
 
+import { formatPaise } from "@/lib/money";
+
 /* ------------------------------------------------------------------ */
 /* humanizeAction                                                      */
 /* ------------------------------------------------------------------ */
@@ -171,6 +173,14 @@ export function summarizeDiff(diff: unknown): string {
       parts.push(
         typeof diff.expiresAt === "string" ? `until ${diff.expiresAt.slice(0, 10)}` : "no expiry",
       );
+    }
+    if (typeof diff.ordersTotal === "number") {
+      const n = diff.ordersTotal;
+      const value =
+        typeof diff.valueTotalPaise === "number" && diff.valueTotalPaise > 0
+          ? ` · ${formatPaise(diff.valueTotalPaise, { compact: true })} lifetime`
+          : "";
+      parts.push(n === 0 ? "no orders yet" : `${n} ${n === 1 ? "order" : "orders"}${value}`);
     }
     if (diff.review === "hold") parts.push("approved anyway — was on Hold");
     else if (diff.review === "watch") parts.push("approved again, no order after last time");

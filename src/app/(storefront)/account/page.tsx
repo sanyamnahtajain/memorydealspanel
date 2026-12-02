@@ -9,6 +9,8 @@ import { StorefrontShell } from "@/components/shell/StorefrontShell";
 import { AccountLinksPanel } from "./AccountLinksPanel";
 import { FadeUp } from "@/components/motion/primitives";
 import { AccountStatus } from "@/components/storefront/AccountStatus";
+import { MyHistoryCard } from "@/components/access/MyHistoryCard";
+import { buildMyHistory } from "@/server/services/my-history";
 import { PreferencesPanel } from "@/components/preferences/PreferencesPanel";
 import { AccountLogoutButton } from "./AccountLogoutButton";
 import { AccountRenewalButton } from "./AccountRenewalButton";
@@ -113,6 +115,9 @@ export default async function AccountPage({
   const hasLivePrices = canSeePrices(viewer);
   const grantExpiry = customer.accessGrants[0]?.expiresAt ?? null;
   const hasOpenRequest = openRequest !== null;
+  // The shop's own orders / requests summary (owner request). Fails soft:
+  // the account page must never break over a summary.
+  const myHistory = await buildMyHistory(viewer.customerId, hasLivePrices).catch(() => null);
 
   // Deep link (?renew=1 / ?request=1, incl. the old /account/renew URL):
   // auto-open the one-tap renewal dialog when it's actually applicable.
@@ -176,6 +181,8 @@ export default async function AccountPage({
                 ) : null
               }
             />
+
+            {myHistory ? <MyHistoryCard history={myHistory} /> : null}
 
             <div className="flex justify-end border-t border-border pt-4">
               <AccountLogoutButton />

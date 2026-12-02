@@ -161,6 +161,7 @@ export default async function AdminRequestsPage({
       take: DECIDED_PAGE_SIZE,
       select: {
         id: true,
+        customerId: true,
         status: true,
         reason: true,
         decidedAt: true,
@@ -265,7 +266,11 @@ export default async function AdminRequestsPage({
 
   // Renewal rows reuse the queue's reviews; only the rest is fetched.
   const reviews = await queueReviewsPromise;
-  const renewalOnly = renewals.map((r) => r.customerId).filter((id) => !reviews.has(id));
+  const renewalOnly = [
+    ...renewals.map((r) => r.customerId),
+    // Decided history shows orders + lifetime value too (owner request).
+    ...decidedRows.map((r) => r.customerId),
+  ].filter((id) => !reviews.has(id));
   for (const [id, review] of await getAccessReviews(renewalOnly)) reviews.set(id, review);
   for (const item of renewals) item.review = reviews.get(item.customerId) ?? null;
 
@@ -309,6 +314,7 @@ export default async function AdminRequestsPage({
     reason: row.reason ?? null,
     decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
+    review: reviews.get(row.customerId) ?? null,
   }));
 
   // The sidebar badge + header describe the REAL backlog, so during an active

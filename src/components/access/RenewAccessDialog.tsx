@@ -22,6 +22,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Spinner, StatusChip, useIsMobile } from "@/components/common";
+import { MyHistoryCard } from "@/components/access/MyHistoryCard";
+import { useMyHistory } from "@/components/access/useMyHistory";
 
 /**
  * RenewAccessDialog — the ONE-TAP renewal surface for a signed-in customer
@@ -234,6 +236,8 @@ function RenewAccessContent({
 
   const copy = accessCopy(state);
   const Illustration = STATE_ILLUSTRATIONS[state];
+  // What the shop will see when it decides — shown before the customer asks.
+  const history = useMyHistory();
 
   const submit = React.useCallback(() => {
     startTransition(async () => {
@@ -303,6 +307,8 @@ function RenewAccessContent({
         No forms to fill — one tap files your renewal from the details we
         already have, and we&apos;ll take it from there.
       </p>
+
+      {history ? <MyHistoryCard history={history} compact className="w-full" /> : null}
 
       {phase.kind === "error" ? (
         <p

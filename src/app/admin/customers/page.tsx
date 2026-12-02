@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { getAccessReviews } from "@/server/services/access-review";
+import type { AccessReview, AccessReviewLevel } from "@/lib/access-review";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
@@ -48,10 +50,18 @@ export interface CustomerRowData {
   expiresAt: string | null;
   lastLoginAt: string | null;
   createdAt: string;
+  /** Real (non-cancelled) orders and their lifetime payable value, paise. */
+  ordersTotal: number;
+  valueTotalPaise: number;
+  /** Approval verdict (lib/access-review) — the same light as Requests. */
+  reviewLevel: AccessReviewLevel | null;
 }
 
-function toRow(c: CustomerListItem): CustomerRowData {
+function toRow(c: CustomerListItem, review: AccessReview | undefined): CustomerRowData {
   return {
+    ordersTotal: review?.history.ordersTotal ?? 0,
+    valueTotalPaise: review?.history.valueTotalPaise ?? 0,
+    reviewLevel: review?.level ?? null,
     id: c.id,
     businessName: c.businessName,
     contactName: c.contactName,
@@ -99,7 +109,9 @@ export default async function AdminCustomersPage({
     customerStatusCounts(),
   ]);
 
-  const rows = customers.map(toRow);
+  // Orders + lifetime value + verdict for this page's rows: one batched pass.
+  const reviews = await getAccessReviews(customers.map((c) => c.id));
+  const rows = customers.map((c) => toRow(c, reviews.get(c.id)));
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const pageCount = Math.max(1, Math.ceil(filteredTotal / CUSTOMERS_PAGE_SIZE));
 

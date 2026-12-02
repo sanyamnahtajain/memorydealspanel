@@ -33,6 +33,8 @@ import { DEFAULT_ACCESS_EXPIRY_DAYS } from "@/lib/constants";
 import { extendAccessAction } from "@/server/actions/access";
 import type { AccessReview } from "@/lib/access-review";
 import {
+  OrderValueLine,
+  ReviewLevelPill,
   AccessReviewLine,
   AccessReviewNotice,
   OverrideReasonField,
@@ -67,6 +69,8 @@ export interface DecidedRequest {
   /** ISO timestamp of the decision. */
   decidedAt: string | null;
   createdAt: string;
+  /** The shop's order history now (orders, lifetime value, verdict). */
+  review?: AccessReview | null;
 }
 
 /** A customer in the Renewals queue: access expired, or expiring soon. */
@@ -496,6 +500,12 @@ function DecidedList({
                   {request.reason}
                 </p>
               )}
+              {request.review ? (
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                  <OrderValueLine review={request.review} />
+                  <ReviewLevelPill level={request.review.level} />
+                </div>
+              ) : null}
             </div>
             <p className="shrink-0 text-xs text-muted-foreground">
               {request.status === "APPROVED" ? "Approved" : "Rejected"}{" "}

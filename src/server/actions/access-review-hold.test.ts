@@ -139,6 +139,10 @@ describe("getAccessReviews (batched history)", () => {
     expect(f.level).toBe("hold");
     expect(f.history).toMatchObject({
       ordersTotal: 1,
+      // lifetime value = the one real order's payable total (₹10); the
+      // cancelled order never counts
+      valueTotalPaise: 1000,
+      requestsTotal: 1,
       cancelledTotal: 1,
       approvalsTotal: 3,
       approvalsSinceLastOrder: 2,
@@ -156,6 +160,17 @@ describe("getAccessReviews (batched history)", () => {
       ["approval", true],
       ["approval", true],
     ]);
+  });
+
+  it("a customer only sees amounts with live price access", async () => {
+    const id = await makeCustomer();
+    await pastApproval(id, 40);
+    await order(id, 50);
+    const { buildMyHistory } = await import("@/server/services/my-history");
+    const without = await buildMyHistory(id, false);
+    expect(without).toMatchObject({ ordersTotal: 1, requestsTotal: 1, spentLabel: null });
+    const withPrices = await buildMyHistory(id, true);
+    expect(withPrices.spentLabel).toBe("₹10");
   });
 
   it("answers for an empty list without touching the database", async () => {

@@ -6,6 +6,7 @@ import {
   BadgeCheck as BadgeCheckIcon,
   Eye as EyeIcon,
   Hourglass as HourglassIcon,
+  IndianRupee as IndianRupeeIcon,
   KeyRound as KeyRoundIcon,
   Lock as LockIcon,
   OctagonX as OctagonXIcon,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { formatPaise } from "@/lib/money";
 import {
   agoLabel,
   OVERRIDE_REASON_MIN,
@@ -194,11 +196,55 @@ export function AccessReviewLine({
           <p className="text-xs leading-snug text-muted-foreground">{review.headline}</p>
         </div>
       </div>
+      <OrderValueLine review={review} />
       {/* A trail needs two points to say anything; one lone key is noise. */}
       {review.history.trail.length + (showNow ? 1 : 0) >= 2 ? (
         <AccessTrail review={review} showNow={showNow} />
       ) : null}
     </div>
+  );
+}
+
+/**
+ * "12 orders · ₹1,24,500 lifetime" — the two numbers the owner decides on,
+ * on every request card (owner request). Same payable total as the bills.
+ */
+export function OrderValueLine({ review, className }: { review: AccessReview; className?: string }) {
+  const h = review.history;
+  return (
+    <p
+      className={cn(
+        "flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm text-foreground tabular-nums",
+        className,
+      )}
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "grid size-6 shrink-0 place-items-center rounded-full",
+          h.ordersTotal > 0 ? "bg-success text-white" : "bg-muted text-muted-foreground",
+        )}
+      >
+        <ShoppingCartIcon className="size-3.5" />
+      </span>
+      {h.ordersTotal > 0 ? (
+        <>
+          <span className="font-semibold">
+            {h.ordersTotal} {h.ordersTotal === 1 ? "order" : "orders"}
+          </span>
+          <span className="text-muted-foreground">·</span>
+          <span className="font-semibold">{formatPaise(h.valueTotalPaise)}</span>
+          <span className="text-muted-foreground">lifetime</span>
+        </>
+      ) : (
+        <span className="font-medium text-muted-foreground">No orders yet</span>
+      )}
+      {h.requestsTotal > 1 ? (
+        <span className="text-xs text-muted-foreground">
+          · asked {h.requestsTotal} times
+        </span>
+      ) : null}
+    </p>
   );
 }
 
@@ -650,6 +696,13 @@ export function ReviewStats({ review }: { review: AccessReview }) {
         value={String(h.ordersTotal)}
       />
       <Stat
+        icon={IndianRupeeIcon}
+        iconClass={h.valueTotalPaise > 0 ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"}
+        label="Lifetime value"
+        value={h.valueTotalPaise > 0 ? formatPaise(h.valueTotalPaise, { compact: h.valueTotalPaise >= 1_00_000_00 }) : "₹0"}
+        title={formatPaise(h.valueTotalPaise)}
+      />
+      <Stat
         icon={HourglassIcon}
         iconClass={
           h.lastOrderAt
@@ -690,12 +743,11 @@ export function ReviewStats({ review }: { review: AccessReview }) {
           ) : null}
         </dd>
       </div>
-      <Stat
-        icon={EyeIcon}
-        iconClass="bg-muted text-muted-foreground"
-        label="Seen, 30d"
-        value={String(h.viewsRecent)}
-      />
+      <p className="col-span-full flex items-center gap-1.5 px-0.5 text-[11px] text-muted-foreground">
+        <EyeIcon className="size-3" aria-hidden />
+        Looked at {h.viewsRecent} {h.viewsRecent === 1 ? "product" : "products"} in the last 30 days
+        {h.requestsTotal > 0 ? ` · asked for prices ${h.requestsTotal} ${h.requestsTotal === 1 ? "time" : "times"}` : ""}
+      </p>
     </dl>
   );
 }
@@ -705,14 +757,17 @@ function Stat({
   iconClass,
   label,
   value,
+  title,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   iconClass: string;
   label: string;
   value: string;
+  /** Full value on hover when the shown one is shortened (₹1.2L). */
+  title?: string;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-lg border border-border/70 bg-background/70 px-2 py-2">
+    <div title={title} className="flex min-w-0 items-center gap-2 rounded-lg border border-border/70 bg-background/70 px-2 py-2">
       <span className={cn("grid size-7 shrink-0 place-items-center rounded-full", iconClass)}>
         <Icon className="size-3.5" aria-hidden />
       </span>

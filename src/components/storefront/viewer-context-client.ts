@@ -10,6 +10,7 @@ import type {
   ContextLastOrder,
 } from "@/app/api/me/context/route";
 import type { AccessStatusSnapshot } from "@/components/access/useAccessStatus";
+import type { MyHistory } from "@/lib/my-history";
 
 /**
  * ONE per-viewer request per page load, shared by every consumer.
@@ -42,6 +43,8 @@ export interface ViewerContextPayload {
   priceLabels: Record<string, string>;
   /** Units in the cart; null = no cart for this viewer (or not asked yet). */
   cartCount: number | null;
+  /** The customer's own history (null = not asked yet / not a customer). */
+  history: MyHistory | null;
 }
 
 const EMPTY: ViewerContextPayload = {
@@ -50,6 +53,7 @@ const EMPTY: ViewerContextPayload = {
   buyAgain: [],
   priceLabels: {},
   cartCount: null,
+  history: null,
 };
 
 /** Exactly what the server answers for a visitor with no session. */
@@ -164,6 +168,7 @@ async function run(): Promise<void> {
           : payload.buyAgain,
       priceLabels: { ...payload.priceLabels, ...(json.priceLabels ?? {}) },
       cartCount: typeof json.cartCount === "number" ? json.cartCount : payload.cartCount,
+      history: json.history ?? payload.history,
     };
     notify();
   } catch {

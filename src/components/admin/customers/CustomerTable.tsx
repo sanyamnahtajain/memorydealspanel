@@ -1,5 +1,7 @@
 "use client";
 
+import { ReviewLevelPill, TrafficLight } from "@/components/admin/requests/AccessReview";
+import { formatPaise } from "@/lib/money";
 import * as React from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "motion/react";
@@ -240,6 +242,15 @@ export function CustomerTable({
                   <p className="truncate text-xs text-muted-foreground">
                     {c.phone} · {c.expiresAt ? `expires ${formatDate(c.expiresAt)}` : "—"}
                   </p>
+                  <p className="mt-0.5 flex items-center gap-1.5 text-xs tabular-nums">
+                    {c.reviewLevel ? <TrafficLight level={c.reviewLevel} className="h-3.5 w-9" /> : null}
+                    <span className="font-medium text-foreground">
+                      {c.ordersTotal} {c.ordersTotal === 1 ? "order" : "orders"}
+                    </span>
+                    {c.ordersTotal > 0 ? (
+                      <span className="text-muted-foreground">· {formatPaise(c.valueTotalPaise)}</span>
+                    ) : null}
+                  </p>
                 </div>
                 <StatusChip variant={STATUS_VARIANT[c.status]} />
               </button>
@@ -256,6 +267,9 @@ export function CustomerTable({
                 <th className="px-3 py-2 text-left font-medium">Contact</th>
                 <th className="px-3 py-2 text-left font-medium">Phone</th>
                 <th className="px-3 py-2 text-left font-medium">Status</th>
+                <th className="px-3 py-2 text-right font-medium">Orders</th>
+                <th className="px-3 py-2 text-right font-medium">Lifetime value</th>
+                <th className="px-3 py-2 text-left font-medium">History</th>
                 <th className="px-3 py-2 text-left font-medium">Expiry</th>
               </tr>
             </thead>
@@ -280,6 +294,13 @@ export function CustomerTable({
                   <td className="px-3 py-2 tabular-nums text-muted-foreground">{c.phone}</td>
                   <td className="px-3 py-2">
                     <StatusChip variant={STATUS_VARIANT[c.status]} />
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums">{c.ordersTotal}</td>
+                  <td className="px-3 py-2 text-right font-medium tabular-nums">
+                    {c.ordersTotal > 0 ? formatPaise(c.valueTotalPaise) : "—"}
+                  </td>
+                  <td className="px-3 py-2">
+                    {c.reviewLevel ? <ReviewLevelPill level={c.reviewLevel} /> : null}
                   </td>
                   <td className="px-3 py-2 text-muted-foreground">
                     {c.expiresAt ? formatDate(c.expiresAt) : c.priceAccess ? "No expiry" : "—"}

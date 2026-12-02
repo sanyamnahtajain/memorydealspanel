@@ -15,6 +15,8 @@
  * to the client, so every screen says exactly the same thing.
  */
 
+import { formatPaise } from "@/lib/money";
+
 /** Tunables in one place. Change here; every screen and the server follow. */
 export const ACCESS_REVIEW_POLICY = {
   /** "Recent" for orders and product views, in days. */
@@ -43,6 +45,11 @@ export const TRAIL_MAX = 16;
 export interface AccessHistory {
   /** Orders that count — everything except CANCELLED. */
   ordersTotal: number;
+  /**
+   * Lifetime value of those orders, integer paise — the same payable total
+   * as the bill (orderPayablePaise), so it matches the order pages exactly.
+   */
+  valueTotalPaise: number;
   /** Orders placed within `recentDays`. */
   ordersRecent: number;
   cancelledTotal: number;
@@ -54,6 +61,8 @@ export interface AccessHistory {
   lastApprovedAt: string | null;
   /** Times a request from this shop was rejected. */
   rejectionsTotal: number;
+  /** Access requests this shop has ever sent (first ask + every renewal). */
+  requestsTotal: number;
   /** Product pages viewed within `recentDays`. */
   viewsRecent: number;
   /** The latest approvals and orders, oldest first (at most TRAIL_MAX). */
@@ -94,6 +103,8 @@ export interface AccessReview {
 
 export const EMPTY_HISTORY: AccessHistory = {
   ordersTotal: 0,
+  valueTotalPaise: 0,
+  requestsTotal: 0,
   ordersRecent: 0,
   cancelledTotal: 0,
   lastOrderAt: null,
@@ -298,15 +309,19 @@ export function holdMessage(review: AccessReview): string {
 
 /** Short line for an admin push notification about this shop. */
 export function reviewPushLine(review: AccessReview): string | null {
+  const h = review.history;
+  // "12 orders · ₹1,24,500" — what the owner decides on (owner request).
+  const money =
+    h.ordersTotal > 0
+      ? `${h.ordersTotal} ${h.ordersTotal === 1 ? "order" : "orders"} · ${formatPaise(h.valueTotalPaise)} lifetime.`
+      : null;
   switch (review.level) {
     case "hold":
     case "watch":
-      return review.headline;
+      return [review.headline, money].filter(Boolean).join(" ");
     case "good":
-      return review.history.lastOrderAt
-        ? `Last order ${agoLabel(review.history.lastOrderAt)}.`
-        : null;
+      return [money, h.lastOrderAt ? `Last order ${agoLabel(h.lastOrderAt)}.` : null].filter(Boolean).join(" ") || null;
     default:
-      return null;
+      return money;
   }
 }

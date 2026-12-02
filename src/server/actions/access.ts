@@ -276,6 +276,7 @@ function reviewAudit(
   return {
     review: review.level,
     ordersTotal: review.history.ordersTotal,
+    valueTotalPaise: review.history.valueTotalPaise,
     approvalsSinceLastOrder: review.history.approvalsSinceLastOrder,
     ...(override ? { overrideReason: override.reason } : {}),
   };
