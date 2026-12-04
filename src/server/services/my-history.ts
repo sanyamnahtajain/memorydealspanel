@@ -17,5 +17,7 @@ export async function buildMyHistory(customerId: string, priceAccess: boolean): 
     approvalsSinceLastOrder: h.approvalsSinceLastOrder,
     spentLabel: priceAccess && h.ordersTotal > 0 ? formatPaise(h.valueTotalPaise) : null,
     priceAccess,
+    removedAt: h.removedAt,
+    removedReason: h.removedReason,
   };
 }

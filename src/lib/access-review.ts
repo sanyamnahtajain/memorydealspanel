@@ -59,6 +59,12 @@ export interface AccessHistory {
   /** Of those, approvals given after the last real order (or all, if none). */
   approvalsSinceLastOrder: number;
   lastApprovedAt: string | null;
+  /**
+   * An admin removed this shop's access and has not approved it since:
+   * when (ISO) and why ("Payment pending"). Null otherwise.
+   */
+  removedAt: string | null;
+  removedReason: string | null;
   /** Times a request from this shop was rejected. */
   rejectionsTotal: number;
   /** Access requests this shop has ever sent (first ask + every renewal). */
@@ -111,6 +117,8 @@ export const EMPTY_HISTORY: AccessHistory = {
   approvalsTotal: 0,
   approvalsSinceLastOrder: 0,
   lastApprovedAt: null,
+  removedAt: null,
+  removedReason: null,
   rejectionsTotal: 0,
   viewsRecent: 0,
   trail: [],
@@ -143,6 +151,12 @@ export function buildTrail(
 export const NO_ORDER_REJECT_REASON = "No order after earlier approvals";
 
 const MS_PER_DAY = 86_400_000;
+
+const removedDate = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric",
+  month: "short",
+  timeZone: "Asia/Kolkata",
+});
 
 function daysAgo(iso: string, now: Date): number {
   return Math.max(0, Math.floor((now.getTime() - new Date(iso).getTime()) / MS_PER_DAY));
@@ -229,6 +243,19 @@ export function reviewAccess(
   const lastApproved = h.lastApprovedAt ? agoLabel(h.lastApprovedAt, now) : null;
 
   // ---- verdict ------------------------------------------------------------
+  // Removed by the shop (e.g. payment pending) and not approved since: the
+  // strongest signal there is — held until someone says why it's sorted.
+  if (h.removedAt) {
+    const when = removedDate.format(new Date(h.removedAt));
+    return {
+      ...base,
+      level: "hold",
+      headline: `Access removed on ${when}${h.removedReason ? ` — ${h.removedReason}` : ""}.`,
+      advice: "The shop removed this access. Approve only after it is sorted (e.g. payment received).",
+      suggestedRejectReason: h.removedReason ?? "Access was removed earlier",
+    };
+  }
+
   if (h.approvalsTotal === 0) {
     return {
       ...base,

@@ -302,7 +302,29 @@ export default async function AdminRequestsPage({
     review: reviews.get(row.customerId) ?? null,
   }));
 
+  // Which decided shops can see prices RIGHT NOW (and until when) — so the
+  // admin can remove access from the row itself (owner request).
+  const decidedLive = await prisma.accessGrant.findMany({
+    where: {
+      customerId: { in: decidedRows.map((r) => r.customerId) },
+      revokedAt: null,
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      customer: { status: "APPROVED" },
+    },
+    select: { customerId: true, expiresAt: true },
+  });
+  const liveUntil = new Map<string, string | null>();
+  for (const g of decidedLive) {
+    const prev = liveUntil.get(g.customerId);
+    if (prev === null) continue; // already unlimited
+    const iso = g.expiresAt ? g.expiresAt.toISOString() : null;
+    liveUntil.set(g.customerId, iso === null || prev === undefined || iso > prev ? iso : prev);
+  }
+
   const decided: DecidedRequest[] = decidedRows.map((row) => ({
+    customerId: row.customerId,
+    liveAccess: liveUntil.has(row.customerId),
+    liveUntil: liveUntil.get(row.customerId) ?? null,
     id: row.id,
     businessName: row.customer.businessName,
     contactName: row.customer.contactName,

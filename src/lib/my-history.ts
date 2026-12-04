@@ -34,6 +34,9 @@ export interface MyHistory {
   spentLabel: string | null;
   /** Live price access right now. */
   priceAccess: boolean;
+  /** The shop removed access (not re-approved since): when + why. */
+  removedAt?: string | null;
+  removedReason?: string | null;
 }
 
 export type NoteTone = "success" | "info" | "warning" | "danger";
@@ -56,6 +59,17 @@ export function daysSince(iso: string, now: Date = new Date()): number {
  * ordering → first-time welcome.
  */
 export function myHistoryNote(h: MyHistory, now: Date = new Date()): MyHistoryNote | null {
+  // Removed by the shop (e.g. payment pending): say so first, and plainly.
+  if (h.removedAt && !h.priceAccess) {
+    return {
+      tone: "danger",
+      title: "Your prices are paused.",
+      body: h.removedReason
+        ? `Reason: ${h.removedReason}. Please talk to the shop to open them again.`
+        : "Please talk to the shop to open them again.",
+    };
+  }
+
   const quiet =
     h.lastOrderAt === null ? h.approvalsTotal > 0 : daysSince(h.lastOrderAt, now) > CUSTOMER_QUIET_DAYS;
 

@@ -272,6 +272,9 @@ model AccessGrant {
   approvedAt DateTime  @default(now())
   expiresAt  DateTime?
   revokedAt  DateTime?
+  // Why an admin removed access ("Payment pending", …) — shown to the admin
+  // on the shop's next request and to the shop itself. Null for old rows.
+  revokeReason String?
   grantedBy  String
 
   @@index([customerId, expiresAt])

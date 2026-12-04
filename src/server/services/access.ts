@@ -547,11 +547,13 @@ export async function autoExtendOnOrder(
  * EXPIRED, and kills their sessions so price access is cut immediately. After
  * this, `priceAccess` is false. Idempotent.
  */
-export async function revokeGrant(customerId: string): Promise<Customer> {
+export async function revokeGrant(customerId: string, reason?: string): Promise<Customer> {
   const now = new Date();
   await prisma.accessGrant.updateMany({
     where: { customerId, revokedAt: null },
-    data: { revokedAt: now },
+    // The reason travels with the grant: the admin sees it when the shop
+    // asks again, and the shop sees it on its own screen (lib/my-history).
+    data: { revokedAt: now, revokeReason: reason?.trim() || null },
   });
   const customer = await prisma.customer.update({
     where: { id: customerId },

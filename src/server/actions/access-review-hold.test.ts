@@ -17,6 +17,7 @@ import { prisma } from "@/server/db";
 import { defaultInMemoryStore, setPushStore } from "@/server/notify/push";
 import { getAccessReviews } from "@/server/services/access-review";
 import {
+  revokeAccessAction,
   approveAccessAction,
   bulkApproveAccessAction,
   bulkExtendAccessAction,
@@ -273,3 +274,36 @@ describe("bulk bars skip held shops and say so", () => {
     expect(await prisma.accessGrant.count({ where: { customerId: held } })).toBe(2);
   });
 });
+
+describe("remove access with a reason (owner: 'payment pending for 7 days')", () => {
+  it("closes prices, keeps the reason, and holds the shop's next request until it is sorted", async () => {
+    const id = await makeCustomer();
+    await prisma.accessGrant.create({
+      data: { customerId: id, approvedAt: new Date(Date.now() - 5 * DAY), expiresAt: new Date(Date.now() + 25 * DAY), revokedAt: null, grantedBy: "admin-x" },
+    });
+    await prisma.customer.update({ where: { id }, data: { status: "APPROVED" } });
+    await order(id, 3);
+
+    const res = await revokeAccessAction({ customerId: id, reason: "Payment pending" });
+    expect(res.ok).toBe(true);
+    const grant = await prisma.accessGrant.findFirst({ where: { customerId: id } });
+    expect(grant?.revokedAt).not.toBeNull();
+    expect(grant?.revokeReason).toBe("Payment pending");
+
+    const review = (await getAccessReviews([id])).get(id)!;
+    expect(review.level).toBe("hold");
+    expect(review.headline).toMatch(/^Access removed on .+ — Payment pending\.$/);
+    expect(review.suggestedRejectReason).toBe("Payment pending");
+
+    const { buildMyHistory } = await import("@/server/services/my-history");
+    const { myHistoryNote } = await import("@/lib/my-history");
+    const mine = await buildMyHistory(id, false);
+    expect(myHistoryNote(mine)).toMatchObject({ title: "Your prices are paused.", body: expect.stringMatching(/Payment pending/) });
+
+    // Approving again (with a reason, since it is held) clears the removal.
+    const again = await approveAccessAction({ customerId: id, expiry, override: { reason: "Payment received today" } });
+    expect(again.ok).toBe(true);
+    expect((await getAccessReviews([id])).get(id)!.history.removedAt).toBeNull();
+  });
+});
+

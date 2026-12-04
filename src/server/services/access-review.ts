@@ -45,7 +45,7 @@ export async function getAccessReviews(
     }),
     prisma.accessGrant.findMany({
       where: { customerId: { in: ids } },
-      select: { customerId: true, approvedAt: true, grantedBy: true },
+      select: { customerId: true, approvedAt: true, grantedBy: true, revokedAt: true, revokeReason: true },
     }),
     prisma.accessRequest.groupBy({
       by: ["customerId", "status"],
@@ -111,6 +111,22 @@ export async function getAccessReviews(
     h.approvalsTotal += 1;
     const at = grant.approvedAt.toISOString();
     if (!h.lastApprovedAt || at > h.lastApprovedAt) h.lastApprovedAt = at;
+  }
+  // Latest removal by an admin, if nothing was approved after it.
+  for (const grant of grants) {
+    if (!grant.revokedAt) continue;
+    const h = get(grant.customerId);
+    const at = grant.revokedAt.toISOString();
+    if (!h.removedAt || at > h.removedAt) {
+      h.removedAt = at;
+      h.removedReason = grant.revokeReason ?? null;
+    }
+  }
+  for (const h of hist.values()) {
+    if (h.removedAt && h.lastApprovedAt && h.lastApprovedAt > h.removedAt) {
+      h.removedAt = null;
+      h.removedReason = null;
+    }
   }
   // Second pass: needs lastOrderAt settled first.
   for (const grant of grants) {

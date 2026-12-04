@@ -154,7 +154,11 @@ const rejectSchema = z.object({
   reason: z.string().trim().max(500).optional(),
 });
 
-const revokeSchema = z.object({ customerId: objectIdSchema });
+const revokeSchema = z.object({
+  customerId: objectIdSchema,
+  /** Why ("Payment pending", …) — saved on the grant and in the audit. */
+  reason: z.string().trim().max(200).optional(),
+});
 
 /** Public access-request payload: the validated form + a Turnstile token. */
 const requestAccessSchema = z.object({
@@ -479,8 +483,8 @@ export async function revokeAccessAction(
     assertAdmin(viewer);
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_APPROVE);
 
-    const { customerId } = revokeSchema.parse(input);
-    await revokeGrant(customerId);
+    const { customerId, reason } = revokeSchema.parse(input);
+    await revokeGrant(customerId, reason);
 
     await writeAudit({
       actorType: ACTOR,
@@ -488,6 +492,7 @@ export async function revokeAccessAction(
       action: "access.revoke",
       entity: "Customer",
       entityId: customerId,
+      ...(reason ? { diff: { reason } } : {}),
     });
 
     revalidate();

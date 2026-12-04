@@ -31,6 +31,7 @@ import {
 } from "@/components/admin/ExpiryDial";
 import { DEFAULT_ACCESS_EXPIRY_DAYS } from "@/lib/constants";
 import { extendAccessAction } from "@/server/actions/access";
+import { RemoveAccessButton } from "@/components/admin/requests/RemoveAccessButton";
 import type { AccessReview } from "@/lib/access-review";
 import {
   OrderValueLine,
@@ -59,6 +60,11 @@ import {
 
 export interface DecidedRequest {
   id: string;
+  customerId: string;
+  /** Can see prices right now. */
+  liveAccess: boolean;
+  /** When that access ends (ISO); null = no end date (or no access). */
+  liveUntil: string | null;
   businessName: string;
   contactName: string;
   phone: string;
@@ -506,6 +512,29 @@ function DecidedList({
                   <ReviewLevelPill level={request.review.level} />
                 </div>
               ) : null}
+              <p
+                className={cn(
+                  "mt-1.5 text-xs font-medium",
+                  request.liveAccess
+                    ? "text-success"
+                    : request.review?.history.removedAt
+                      ? "text-destructive"
+                      : "text-muted-foreground",
+                )}
+              >
+                {request.liveAccess
+                  ? request.liveUntil
+                    ? `Prices open until ${dateFormatter.format(new Date(request.liveUntil))}`
+                    : "Prices open (no end date)"
+                  : request.review?.history.removedAt
+                    ? request.review.headline // "Access removed on 4 Dec — Payment pending."
+                    : "Prices closed now"}
+              </p>
+              {request.liveAccess ? (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <RemoveAccessButton customerId={request.customerId} businessName={request.businessName} />
+                </div>
+              ) : null}
             </div>
             <p className="shrink-0 text-xs text-muted-foreground">
               {request.status === "APPROVED" ? "Approved" : "Rejected"}{" "}
@@ -766,6 +795,9 @@ function RenewalsList({
                   businessName={item.businessName}
                   onClick={() => setDetailFor(renewalSeed(item))}
                 />
+                {item.state === "expiring" ? (
+                  <RemoveAccessButton customerId={item.customerId} businessName={item.businessName} />
+                ) : null}
                 <Button
                   size="sm"
                   className="shrink-0"

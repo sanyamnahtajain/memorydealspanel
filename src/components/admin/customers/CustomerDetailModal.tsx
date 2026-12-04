@@ -10,7 +10,6 @@ import {
   LockKeyhole,
   ShieldBan,
   ShieldCheck,
-  XCircle,
   Zap,
 } from "lucide-react";
 
@@ -52,6 +51,7 @@ import {
   type ExpiryValue,
 } from "@/components/admin/ExpiryDial";
 import { AccessReviewNotice } from "@/components/admin/requests/AccessReview";
+import { RemoveAccessButton } from "@/components/admin/requests/RemoveAccessButton";
 import { OVERRIDE_REASON_MIN } from "@/lib/access-review";
 import { EntityAuditList } from "@/components/admin/audit/EntityAuditList";
 import {
@@ -67,7 +67,6 @@ import {
   approveAccessAction,
   extendAccessAction,
   rejectAccessAction,
-  revokeAccessAction,
 } from "@/server/actions/access";
 import type { CustomerRowData } from "@/app/admin/customers/page";
 import type { CustomerStatus } from "@/lib/schemas/shared";
@@ -487,10 +486,6 @@ export function CustomerDetailModal({
       extendAccessAction({ customerId, expiry: expiryValueToInput(expiry), override }),
     );
   }, [askOverride, customerId, expiry, profile, run]);
-  const revoke = React.useCallback(
-    () => run("Access revoked", () => revokeAccessAction({ customerId })),
-    [customerId, run],
-  );
   const reject = React.useCallback(
     () =>
       run("Request rejected", () =>
@@ -765,20 +760,15 @@ export function CustomerDetailModal({
 
         <div className="mt-3 flex flex-wrap gap-2">
           {priceAccess && (
-            <ConfirmSheet
-              title="Revoke access?"
-              description="The customer will immediately lose price access and be signed out."
-              confirmLabel="Revoke"
-              destructive
-              onConfirm={async () => {
-                await revoke();
+            // Same "why?" dialog as the Requests page: the reason is saved on
+            // the access record and shown to the shop and on its next request.
+            <RemoveAccessButton
+              customerId={customerId}
+              businessName={businessName}
+              disabled={anyBusy}
+              onDone={() => {
+                void loadProfile();
               }}
-              trigger={
-                <Button size="sm" variant="outline" disabled={anyBusy}>
-                  <XCircle className="size-4" aria-hidden />
-                  Revoke
-                </Button>
-              }
             />
           )}
           {status === "PENDING" && (
