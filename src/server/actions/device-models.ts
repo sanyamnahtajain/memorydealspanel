@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   bulkCreateDeviceModelsSchema,
   createDeviceModelSchema,
+  deviceModelBrandsSchema,
   deleteDeviceModelActionSchema,
   searchDeviceModelsSchema,
   setDeviceModelStatusActionSchema,
@@ -18,17 +19,20 @@ import { PERMISSIONS, type Permission } from "@/lib/permissions";
 import { writeAudit } from "@/server/security/audit";
 import { limit } from "@/server/security/ratelimit";
 import { parseAllocation } from "@/lib/allocation";
+import { inferProductBrands } from "@/lib/device-brands";
 import { prisma } from "@/server/db";
 import {
   bulkCreateDeviceModels,
   createDeviceModel,
   deleteDeviceModel,
   DeviceModelInUseError,
+  listDeviceBrands,
   DuplicateDeviceModelError,
   searchDeviceModels,
   setDeviceModelStatus,
   updateDeviceModel,
   type BulkCreateReport,
+  type DeviceBrandOption,
   type DeviceModelOption,
   type DeviceModelRowData,
 } from "@/server/services/device-models";
@@ -223,44 +227,95 @@ export async function bulkCreateDeviceModelsAction(
 /* Customer-facing search (allocation builder)                         */
 /* ------------------------------------------------------------------ */
 
-export async function searchDeviceModelsAction(
-  input: unknown,
-): Promise<ActionResult<DeviceModelOption[]>> {
+/** Signed-in customer or admin, rate-limited — the gate for both picker reads. */
+async function requirePickerViewer(): Promise<{ ok: true } | { ok: false; error: string }> {
   const viewer = await resolveViewer();
   // Admins may search too (product editor's restriction picker reuses this).
   if (!isCustomer(viewer) && !isAdmin(viewer)) {
     return { ok: false, error: "Sign in to search models." };
   }
+  const principal = isCustomer(viewer) ? viewer.customerId : viewer.adminId;
+  const rl = await limit(principal, { points: 60, window: 60 }, "model-search");
+  if (!rl.ok) return { ok: false, error: "Searching too fast — wait a moment." };
+  return { ok: true };
+}
+
+/**
+ * What a product's picker may show and should show first:
+ *  - `ids`: the product's allocation restriction (or its category's), so a
+ *    restricted product's picker can only ever surface allowed models;
+ *  - `preferBrands`: the phone brands the product itself names
+ *    ("AR+AF CAMERA RING SAMSUNG" → Samsung).
+ */
+async function productScope(
+  productId: string | undefined,
+): Promise<{ ids: string[] | null; preferBrands: string[] }> {
+  if (!productId) return { ids: null, preferBrands: [] };
+  const product = await prisma.product.findUnique({
+    where: { id: productId },
+    select: {
+      name: true,
+      brand: true,
+      brandRef: { select: { name: true } },
+      allocation: true,
+      category: { select: { defaultAllocation: true } },
+    },
+  });
+  if (!product) return { ids: null, preferBrands: [] };
+  const alloc =
+    parseAllocation(product.allocation) ??
+    parseAllocation(product.category?.defaultAllocation);
+  return {
+    ids: alloc && alloc.modelIds.length > 0 ? alloc.modelIds : null,
+    preferBrands: inferProductBrands({
+      name: product.name,
+      brand: product.brandRef?.name ?? product.brand,
+    }),
+  };
+}
+
+export async function searchDeviceModelsAction(
+  input: unknown,
+): Promise<ActionResult<DeviceModelOption[]>> {
+  const gate = await requirePickerViewer();
+  if (!gate.ok) return gate;
 
   const parsed = searchDeviceModelsSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
 
-  const principal = isCustomer(viewer) ? viewer.customerId : viewer.adminId;
-  const rl = await limit(principal, { points: 60, window: 60 }, "model-search");
-  if (!rl.ok) {
-    return { ok: false, error: "Searching too fast — wait a moment." };
-  }
-
-  // Scope to the product's allocation restriction when a productId is given,
-  // so a restricted product's picker can only ever surface allowed models.
-  let ids: string[] | null = null;
-  if (parsed.data.productId) {
-    const product = await prisma.product.findUnique({
-      where: { id: parsed.data.productId },
-      select: {
-        allocation: true,
-        category: { select: { defaultAllocation: true } },
-      },
-    });
-    const alloc =
-      parseAllocation(product?.allocation) ??
-      parseAllocation(product?.category?.defaultAllocation);
-    if (alloc && alloc.modelIds.length > 0) ids = alloc.modelIds;
-  }
-
+  const scope = await productScope(parsed.data.productId);
   const models = await searchDeviceModels(parsed.data.query, {
     limit: parsed.data.limit,
-    ids,
+    ids: scope.ids,
+    brand: parsed.data.brand ?? null,
+    preferBrands: scope.preferBrands,
   });
   return { ok: true, data: models };
+}
+
+export interface DeviceModelBrands {
+  /** Brands in this product's scope, shop order. */
+  brands: DeviceBrandOption[];
+  /** The brand the picker should open on (the product names it), if any. */
+  preferred: string | null;
+}
+
+/**
+ * The brand buttons above a product's model picker ("Samsung 102 · Apple 36
+ * · Vivo 73 …"), with the brand the product itself is for picked first.
+ */
+export async function deviceModelBrandsAction(
+  input: unknown,
+): Promise<ActionResult<DeviceModelBrands>> {
+  const gate = await requirePickerViewer();
+  if (!gate.ok) return gate;
+
+  const parsed = deviceModelBrandsSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+
+  const scope = await productScope(parsed.data.productId);
+  const brands = await listDeviceBrands(scope.ids);
+  const preferred =
+    scope.preferBrands.find((b) => brands.some((x) => x.label === b)) ?? null;
+  return { ok: true, data: { brands, preferred } };
 }

@@ -17,8 +17,14 @@ const searchDeviceModelsAction = vi.fn<
     data: { id: string; name: string; brandName: string | null }[];
   }>
 >(async () => ({ ok: true, data: [] }));
+type Brands = { brands: { label: string; count: number }[]; preferred: string | null };
+const NO_BRANDS: Brands = { brands: [], preferred: null };
+const deviceModelBrandsAction = vi.fn<(input: unknown) => Promise<{ ok: true; data: Brands }>>(
+  async () => ({ ok: true, data: NO_BRANDS }),
+);
 vi.mock("@/server/actions/device-models", () => ({
   searchDeviceModelsAction: (input: unknown) => searchDeviceModelsAction(input),
+  deviceModelBrandsAction: (input: unknown) => deviceModelBrandsAction(input),
 }));
 
 const matchBreakdownPasteAction = vi.fn();
@@ -36,6 +42,8 @@ afterEach(() => {
   matchBreakdownPasteAction.mockReset();
   searchDeviceModelsAction.mockClear();
   searchDeviceModelsAction.mockResolvedValue({ ok: true, data: [] });
+  deviceModelBrandsAction.mockClear();
+  deviceModelBrandsAction.mockResolvedValue({ ok: true, data: NO_BRANDS });
 });
 
 const S23: AllocationRow = { modelId: "a", name: "S23 Ultra", qty: 20 };
@@ -289,5 +297,52 @@ describe("paste mode", () => {
     ).toBeInTheDocument();
     // The button is enabled again — the buyer can retry.
     expect(screen.getByRole("button", { name: "Fill models" })).toBeEnabled();
+  });
+});
+
+describe("brand buttons (customer report: a Samsung glass listed only iPhones)", () => {
+  const BRANDS: Brands = {
+    brands: [
+      { label: "Samsung", count: 102 },
+      { label: "Apple", count: 36 },
+      { label: "Vivo", count: 73 },
+    ],
+    preferred: "Samsung",
+  };
+
+  it("opens on the brand the product is for and lists that brand's models", async () => {
+    deviceModelBrandsAction.mockResolvedValue({ ok: true, data: BRANDS });
+    searchDeviceModelsAction.mockResolvedValue({
+      ok: true,
+      data: [{ id: "s", name: "Galaxy S23", brandName: "Samsung" }],
+    });
+    renderBuilder([]);
+    const samsung = await screen.findByRole("button", { name: /Samsung/ });
+    expect(samsung).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: /Vivo/ }));
+    expect(screen.getByRole("button", { name: /Vivo/ })).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByRole("option", { name: /Galaxy S23/ })).toBeInTheDocument();
+    expect(searchDeviceModelsAction).toHaveBeenLastCalledWith(
+      expect.objectContaining({ brand: "Vivo", limit: 200 }),
+    );
+
+    // The chip row and the list header both offer it.
+    fireEvent.click(screen.getAllByRole("button", { name: "All brands" })[0]);
+    await vi.waitFor(() =>
+      expect(searchDeviceModelsAction).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ brand: expect.anything() }),
+      ),
+    );
+  });
+
+  it("shows no brand row when there is only one brand to pick", async () => {
+    deviceModelBrandsAction.mockResolvedValue({
+      ok: true,
+      data: { brands: [{ label: "Samsung", count: 8 }], preferred: null },
+    });
+    renderBuilder([]);
+    await vi.waitFor(() => expect(deviceModelBrandsAction).toHaveBeenCalled());
+    expect(screen.queryByRole("group", { name: "Phone brand" })).toBeNull();
   });
 });

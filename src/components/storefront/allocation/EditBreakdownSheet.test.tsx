@@ -13,6 +13,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 
 vi.mock("@/server/actions/device-models", () => ({
   searchDeviceModelsAction: vi.fn(async () => ({ ok: true, data: [] })),
+  deviceModelBrandsAction: vi.fn(async () => ({ ok: true, data: { brands: [], preferred: null } })),
 }));
 vi.mock("@/server/actions/allocation-paste", () => ({
   matchBreakdownPasteAction: vi.fn(async () => ({

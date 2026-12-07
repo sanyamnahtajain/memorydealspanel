@@ -10,6 +10,13 @@ import {
   type UpdateDeviceModelInput,
 } from "@/lib/schemas/device-model";
 import { parseAllocation } from "@/lib/allocation";
+import {
+  canonicalBrand,
+  compareBrands,
+  modelBrand,
+  modelSearchText,
+  searchTokens,
+} from "@/lib/device-brands";
 
 /**
  * DeviceModel master service (the Brand-service pattern).
@@ -45,7 +52,7 @@ export interface DeviceModelRowData {
   updatedAt: Date;
 }
 
-/** Option shape for pickers: id + display name (+ group label). */
+/** Option shape for pickers: id + display name + canonical brand label. */
 export interface DeviceModelOption {
   id: string;
   name: string;
@@ -95,51 +102,89 @@ export function listActiveDeviceModels(): Promise<DeviceModelOption[]> {
   });
 }
 
+export interface DeviceBrandOption {
+  /** Canonical label ("Samsung", never "SAMSUNG"). */
+  label: string;
+  count: number;
+}
+
+const natural = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+/** ACTIVE models in scope (a product's allow-list, or all), brand resolved. */
+async function scopedModels(ids: string[] | null | undefined) {
+  const rows = await prisma.deviceModel.findMany({
+    where: { status: "ACTIVE", ...(ids && ids.length > 0 ? { id: { in: ids } } : {}) },
+    select: { id: true, name: true, brandName: true, sortOrder: true },
+  });
+  return rows.map((r) => ({ ...r, brand: modelBrand(r) }));
+}
+
+/** Brand buttons for a picker: every brand in scope with its model count, shop order. */
+export async function listDeviceBrands(
+  ids?: string[] | null,
+): Promise<DeviceBrandOption[]> {
+  const counts = new Map<string, number>();
+  for (const m of await scopedModels(ids)) counts.set(m.brand, (counts.get(m.brand) ?? 0) + 1);
+  return [...counts.entries()]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => compareBrands(a.label, b.label));
+}
+
 /**
- * Ranked search over ACTIVE models: prefix matches first, then contains —
- * against both the model name and the brand label. Optionally restricted to an
- * explicit id allow-list (a product's allocation restriction).
+ * Ranked search over ACTIVE models (the per-model picker).
+ *
+ *  - Every word typed must appear in the model's name, brand or brand alias,
+ *    in any order: "samsung s23", "s23 galaxy" and "S23" all find Galaxy S23.
+ *  - `brand` keeps one brand only (the picker's brand buttons).
+ *  - `preferBrands` (read from the product: a SAMSUNG camera glass) come
+ *    first; then brands in shop order — never A–Z, which put Apple first for
+ *    every product (customer report, Dec 2026).
+ *  - Within a brand: the admin's sort order, then natural name order
+ *    (S9 before S10).
+ *
+ * The master list is a few hundred rows, so ranking runs in memory: one
+ * small indexed read, and the brand rules live in one place
+ * (`@/lib/device-brands`) instead of in query strings.
  */
 export async function searchDeviceModels(
   query: string,
-  opts: { limit?: number; ids?: string[] | null } = {},
+  opts: {
+    limit?: number;
+    ids?: string[] | null;
+    brand?: string | null;
+    preferBrands?: readonly string[];
+  } = {},
 ): Promise<DeviceModelOption[]> {
-  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 100);
-  const idFilter =
-    opts.ids && opts.ids.length > 0 ? { id: { in: opts.ids } } : {};
-  const q = query.trim();
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+  const tokens = searchTokens(query);
+  const wantBrand = opts.brand ? canonicalBrand(opts.brand) : null;
+  const prefer = new Map((opts.preferBrands ?? []).map((b, i) => [b, i] as const));
+  const q = tokens.join(" ");
 
-  const base: Prisma.DeviceModelWhereInput = { status: "ACTIVE", ...idFilter };
-  const where: Prisma.DeviceModelWhereInput = q
-    ? {
-        ...base,
-        OR: [
-          { name: { contains: q, mode: "insensitive" } },
-          { brandName: { contains: q, mode: "insensitive" } },
-        ],
-      }
-    : base;
+  const ranked = (await scopedModels(opts.ids))
+    .filter((m) => !wantBrand || m.brand.toLowerCase() === wantBrand.toLowerCase())
+    .flatMap((m) => {
+      if (tokens.length === 0) return [{ m, r: 0 }];
+      const hay = modelSearchText(m);
+      if (!tokens.every((t) => hay.includes(t))) return [];
+      const name = searchTokens(m.name).join(" ");
+      // 0: name starts with what was typed · 1: a name word starts with the
+      // first word · 2: matched through the brand / anywhere.
+      const r = name.startsWith(q) ? 0 : ` ${name}`.includes(` ${tokens[0]}`) ? 1 : 2;
+      return [{ m, r }];
+    });
 
-  const rows = await prisma.deviceModel.findMany({
-    where,
-    orderBy: [{ brandName: "asc" }, { sortOrder: "asc" }, { name: "asc" }],
-    take: limit * 2, // over-fetch so prefix ranking has room to reorder
-    select: { id: true, name: true, brandName: true },
-  });
+  const preferRank = (b: string) => prefer.get(b) ?? prefer.size;
+  ranked.sort(
+    (a, b) =>
+      a.r - b.r ||
+      preferRank(a.m.brand) - preferRank(b.m.brand) ||
+      compareBrands(a.m.brand, b.m.brand) ||
+      a.m.sortOrder - b.m.sortOrder ||
+      natural.compare(a.m.name, b.m.name),
+  );
 
-  if (!q) return rows.slice(0, limit);
-  const lower = q.toLowerCase();
-  const rank = (m: DeviceModelOption): number => {
-    const name = m.name.toLowerCase();
-    if (name.startsWith(lower)) return 0;
-    if ((m.brandName ?? "").toLowerCase().startsWith(lower)) return 1;
-    return 2;
-  };
-  return rows
-    .map((m, i) => ({ m, i, r: rank(m) }))
-    .sort((a, b) => a.r - b.r || a.i - b.i)
-    .slice(0, limit)
-    .map((x) => x.m);
+  return ranked.slice(0, limit).map(({ m }) => ({ id: m.id, name: m.name, brandName: m.brand }));
 }
 
 /* ------------------------------------------------------------------ */
@@ -156,7 +201,8 @@ export async function createDeviceModel(
       data: {
         name: data.name,
         slug,
-        brandName: data.brandName ?? null,
+        // One spelling per brand ("APPLE" → "Apple"), so lists never split.
+        brandName: canonicalBrand(data.brandName),
         sortOrder: data.sortOrder,
         status: data.status,
       },
@@ -179,7 +225,7 @@ export async function updateDeviceModel(
     // A rename regenerates the slug (Brand behaviour).
     update.slug = await makeUniqueSlug(data.name, slugExists);
   }
-  if (data.brandName !== undefined) update.brandName = data.brandName;
+  if (data.brandName !== undefined) update.brandName = canonicalBrand(data.brandName);
   if (data.sortOrder !== undefined) update.sortOrder = data.sortOrder;
   if (data.status !== undefined) update.status = data.status;
   try {
@@ -303,7 +349,7 @@ export async function bulkCreateDeviceModels(
         data: {
           name: p.name,
           slug,
-          brandName: p.brandName,
+          brandName: canonicalBrand(p.brandName),
           sortOrder: sortOrder++,
           status: "ACTIVE",
         },

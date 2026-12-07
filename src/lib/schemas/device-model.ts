@@ -55,5 +55,12 @@ export const searchDeviceModelsSchema = z.object({
   query: z.string().trim().max(80).default(""),
   /** Scope the search to a product's allocation restriction, when given. */
   productId: objectIdSchema.optional(),
-  limit: z.number().int().min(1).max(100).default(50),
+  /** Keep one brand only (the picker's brand buttons). */
+  brand: z.string().trim().max(40).optional(),
+  limit: z.number().int().min(1).max(200).default(50),
+});
+
+/** Brand buttons for a product's picker. */
+export const deviceModelBrandsSchema = z.object({
+  productId: objectIdSchema.optional(),
 });

@@ -23,7 +23,11 @@ import {
   MAX_CUSTOM_MODEL_NAME,
   MAX_QTY_PER_LINE,
 } from "@/lib/schemas/cart";
-import { searchDeviceModelsAction } from "@/server/actions/device-models";
+import {
+  deviceModelBrandsAction,
+  searchDeviceModelsAction,
+} from "@/server/actions/device-models";
+import type { DeviceBrandOption } from "@/server/services/device-models";
 import { matchBreakdownPasteAction } from "@/server/actions/allocation-paste";
 
 /**
@@ -33,6 +37,10 @@ import { matchBreakdownPasteAction } from "@/server/actions/allocation-paste";
  *
  *   - Search-first picker (the model master holds hundreds of rows); the SAME
  *     box filters the already-chosen rows as you type.
+ *   - Brand buttons above it ("Samsung · Apple · Vivo …"): one tap lists that
+ *     brand's models. A product that names a brand ("… CAMERA RING SAMSUNG")
+ *     opens on it. (Customer report: a Samsung glass listed only iPhones,
+ *     because the list was A–Z by brand.)
  *   - Paste mode: paste "S23 Ultra 20" lines and the rows fill themselves
  *     (server-side fuzzy match); a line matching no master model is kept AS
  *     TYPED — a custom line — and called out plainly in the report.
@@ -192,6 +200,44 @@ export function ModelAllocationBuilder({
   const [searching, setSearching] = React.useState(false);
   const [open, setOpen] = React.useState(false);
   const seq = React.useRef(0);
+  const wrapRef = React.useRef<HTMLDivElement>(null);
+
+  // Brand buttons: null while loading, [] when there is nothing to choose.
+  const [brands, setBrands] = React.useState<DeviceBrandOption[] | null>(null);
+  const [brand, setBrand] = React.useState<string | null>(null);
+  const brandTouched = React.useRef(false);
+
+  React.useEffect(() => {
+    let live = true;
+    deviceModelBrandsAction({ productId })
+      .then((res) => {
+        if (!live) return;
+        setBrands(res.ok ? res.data.brands : []);
+        // Open on the brand the product is for — unless the buyer already chose.
+        if (res.ok && res.data.preferred && !brandTouched.current) setBrand(res.data.preferred);
+      })
+      .catch(() => live && setBrands([]));
+    return () => {
+      live = false;
+    };
+  }, [productId]);
+
+  function chooseBrand(next: string | null) {
+    brandTouched.current = true;
+    setBrand(next);
+    setOpen(true);
+  }
+
+  // Close the list on a tap anywhere outside the picker (brand buttons
+  // open it without focusing the box, so blur alone can't close it).
+  React.useEffect(() => {
+    if (!open) return;
+    function onDown(e: PointerEvent) {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [open]);
 
   const [pasteOpen, setPasteOpen] = React.useState(false);
   const [pasteText, setPasteText] = React.useState("");
@@ -209,7 +255,8 @@ export function ModelAllocationBuilder({
         const result = await searchDeviceModelsAction({
           query,
           productId,
-          limit: 30,
+          // A brand is browsed whole (Samsung has 100+ models).
+          ...(brand ? { brand, limit: 200 } : { limit: 30 }),
         });
         if (seq.current === mine && result.ok) setResults(result.data);
       } finally {
@@ -217,7 +264,7 @@ export function ModelAllocationBuilder({
       }
     }, 250);
     return () => clearTimeout(handle);
-  }, [query, open, productId]);
+  }, [query, open, productId, brand]);
 
   const rules = perModelRules(minPerModel, packMultiple);
   const chosen = new Set(value.map((r) => allocationRowKey(r)));
@@ -340,46 +387,122 @@ export function ModelAllocationBuilder({
 
   return (
     <div className={cn("flex flex-col gap-3", className)}>
-      {/* ---- Search / filter + paste toggle ---- */}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
-          <Search
-            aria-hidden
-            className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            value={query}
-            disabled={disabled}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setOpen(true);
-            }}
-            onFocus={() => setOpen(true)}
-            onBlur={() => {
-              // Delay so a click on a result lands before the list closes.
-              setTimeout(() => setOpen(false), 150);
-            }}
-            placeholder={
-              value.length > 0
-                ? "Search or find in your list…"
-                : "Search phone model… e.g. Realme 11, S23 Ultra"
-            }
-            className="h-10 pl-8"
-            aria-label="Search device models"
-          />
-          {searching ? (
-            <Spinner className="absolute right-2.5 top-1/2 size-4 -translate-y-1/2" />
-          ) : null}
+      <div ref={wrapRef} className="flex min-w-0 flex-col gap-2">
+        {/* ---- Brand buttons ---- */}
+        {brands === null ? (
+          <div aria-hidden className="flex gap-1.5 overflow-hidden">
+            {[44, 76, 60, 52, 64].map((w, i) => (
+              <span key={i} className="h-8 shrink-0 animate-pulse rounded-full bg-muted" style={{ width: w }} />
+            ))}
+          </div>
+        ) : brands.length > 1 ? (
+          <div
+            role="group"
+            aria-label="Phone brand"
+            className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {[{ label: null as string | null, count: 0 }, ...brands].map((b) => {
+              const on = brand === b.label;
+              return (
+                <button
+                  key={b.label ?? "__all"}
+                  type="button"
+                  disabled={disabled}
+                  aria-pressed={on}
+                  // Keep focus in the search box when it has it.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => chooseBrand(b.label)}
+                  className={cn(
+                    "inline-flex h-8 shrink-0 items-center gap-1 rounded-full border px-3 text-sm font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50",
+                    on
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-background text-foreground hover:bg-muted",
+                  )}
+                >
+                  {b.label ?? "All brands"}
+                  {b.label ? (
+                    <span className={cn("text-xs tabular-nums", on ? "text-primary-foreground/80" : "text-muted-foreground")}>
+                      {b.count}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
 
+        {/* ---- Search / filter + paste toggle (the list spans both) ---- */}
+        <div className="relative flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              value={query}
+              disabled={disabled}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setOpen(true);
+              }}
+              onFocus={() => setOpen(true)}
+              onBlur={() => {
+                // Delay so a click on a result lands before the list closes.
+                setTimeout(() => setOpen(false), 150);
+              }}
+              placeholder={
+                value.length > 0
+                  ? "Search or find in your list…"
+                  : brand
+                    ? `Search ${brand}…`
+                    : "Search phone model… e.g. Realme 11, S23 Ultra"
+              }
+              className="h-10 pl-8"
+              aria-label="Search device models"
+            />
+            {searching ? (
+              <Spinner className="absolute right-2.5 top-1/2 size-4 -translate-y-1/2" />
+            ) : null}
+
+          </div>
+
+          <Button
+            type="button"
+            variant={pasteOpen ? "secondary" : "outline"}
+            disabled={disabled}
+            onClick={() => setPasteOpen((v) => !v)}
+            aria-expanded={pasteOpen}
+            className="h-10 shrink-0 gap-1.5 px-3"
+          >
+            <ClipboardPaste aria-hidden className="size-4" />
+            Paste list
+          </Button>
           {open && (query.trim() !== "" || results.length > 0) ? (
             <ul
               role="listbox"
               aria-label="Matching models"
               className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-auto rounded-lg border border-border bg-popover p-1 shadow-lg"
             >
+              {brand ? (
+                <li className="sticky -top-1 z-10 -mx-1 -mt-1 flex items-center justify-between gap-2 border-b border-border bg-popover px-3.5 py-1.5 text-xs text-muted-foreground">
+                  <span className="truncate">
+                    {brand} models{results.length > 0 ? ` · ${results.length}` : ""}
+                  </span>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      chooseBrand(null);
+                    }}
+                    className="shrink-0 font-medium text-primary hover:underline"
+                  >
+                    All brands
+                  </button>
+                </li>
+              ) : null}
               {results.length === 0 && !searching && !showAddTyped ? (
                 <li className="px-2.5 py-2 text-sm text-muted-foreground">
-                  No models match “{query}”.
+                  No {brand ? `${brand} ` : ""}models match “{query}”.
                 </li>
               ) : (
                 results.map((m) => {
@@ -405,7 +528,7 @@ export function ModelAllocationBuilder({
                       >
                         <span className="truncate">{m.name}</span>
                         <span className="ml-2 shrink-0 text-xs text-muted-foreground">
-                          {taken ? "Added" : m.brandName ?? ""}
+                          {taken ? "Added" : brand ? "" : (m.brandName ?? "")}
                         </span>
                       </button>
                     </li>
@@ -447,18 +570,6 @@ export function ModelAllocationBuilder({
             </ul>
           ) : null}
         </div>
-
-        <Button
-          type="button"
-          variant={pasteOpen ? "secondary" : "outline"}
-          disabled={disabled}
-          onClick={() => setPasteOpen((v) => !v)}
-          aria-expanded={pasteOpen}
-          className="h-10 shrink-0 gap-1.5 px-3"
-        >
-          <ClipboardPaste aria-hidden className="size-4" />
-          Paste list
-        </Button>
       </div>
 
       {/* ---- Paste mode ---- */}
