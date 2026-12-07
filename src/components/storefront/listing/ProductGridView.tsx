@@ -23,6 +23,7 @@ import { staggerItemVariants } from "@/components/motion/primitives";
 import { HeartButton } from "@/components/storefront/wishlist/HeartButton";
 import { InCartChip } from "@/components/storefront/cart/InCartChip";
 import { QuickAddToCart } from "@/components/storefront/cart/QuickAddToCart";
+import { CardModelAdd } from "@/components/storefront/allocation/CardModelAdd";
 import { VariantQuickSheet } from "@/components/storefront/VariantQuickSheet";
 import { ProductCard } from "@/components/storefront/product/ProductCard";
 import type { ListingItem } from "./types";
@@ -101,7 +102,8 @@ function GridCard({
   priorityImage?: boolean;
 }) {
   const { product } = item;
-  const quickAdd = canQuickAdd(product, canAddToCart) && !product.allocation?.required;
+  const quickAdd = canQuickAdd(product, canAddToCart);
+  const perModel = product.allocation?.required ? product.allocation : null;
 
   return (
     <ProductCard
@@ -134,11 +136,22 @@ function GridCard({
       }
       action={
         quickAdd ? (
-          <QuickAddToCart
-            productId={product.id}
-            moq={product.moq}
-            packMultiple={product.packMultiple}
-          />
+          perModel ? (
+            // Sold per phone model: ADD opens the model picker over the grid.
+            <CardModelAdd
+              productId={product.id}
+              productName={product.name}
+              moq={product.moq}
+              packMultiple={product.packMultiple}
+              allocation={perModel}
+            />
+          ) : (
+            <QuickAddToCart
+              productId={product.id}
+              moq={product.moq}
+              packMultiple={product.packMultiple}
+            />
+          )
         ) : null
       }
       // Variant products can't one-tap quick-add (a variant must be picked

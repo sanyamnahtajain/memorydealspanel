@@ -7,10 +7,12 @@ import {
   History,
   LayoutGrid,
   ListChecks,
+  Loader2,
   PackagePlus,
   RotateCw,
   Search,
   SearchX,
+  ShoppingCart,
   Smartphone,
   X,
 } from "lucide-react";
@@ -95,6 +97,11 @@ export interface ModelPickerProps {
   rules: PerModelRules;
   summary: AllocationSummary;
   disabled?: boolean;
+  /**
+   * Replaces the footer's Done button — e.g. "Add 60 to cart" when the
+   * picker IS the whole buy flow (a listing card's ADD). Omitted: Done.
+   */
+  action?: { label: string; onClick: () => void; disabled?: boolean; pending?: boolean };
 }
 
 export function ModelPicker({
@@ -106,6 +113,7 @@ export function ModelPicker({
   rules,
   summary,
   disabled = false,
+  action,
 }: ModelPickerProps) {
   const catalog = useModelCatalog(productId, open);
   const data = catalog.status === "ready" ? catalog.data : null;
@@ -563,9 +571,25 @@ export function ModelPicker({
                 {full ? `A list can hold at most ${MAX_BREAKDOWN_ENTRIES} models` : summary.hint}
               </span>
             </button>
-            <Button onClick={() => onOpenChange(false)} className="h-11 shrink-0 gap-1.5 rounded-xl px-6 text-[15px]">
-              <Check aria-hidden className="size-4.5" /> Done
-            </Button>
+            {action ? (
+              <Button
+                onClick={action.onClick}
+                disabled={action.disabled || action.pending}
+                aria-busy={action.pending || undefined}
+                className="h-11 shrink-0 gap-1.5 rounded-xl px-5 text-[15px]"
+              >
+                {action.pending ? (
+                  <Loader2 aria-hidden className="size-4.5 animate-spin" />
+                ) : (
+                  <ShoppingCart aria-hidden className="size-4.5" />
+                )}
+                {action.label}
+              </Button>
+            ) : (
+              <Button onClick={() => onOpenChange(false)} className="h-11 shrink-0 gap-1.5 rounded-xl px-6 text-[15px]">
+                <Check aria-hidden className="size-4.5" /> Done
+              </Button>
+            )}
           </div>
         </Dialog.Popup>
       </Dialog.Portal>

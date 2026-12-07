@@ -381,3 +381,49 @@ describe("cursor pagination has no result cap (perf finding 1)", () => {
     }
   });
 });
+
+describe("listing rows carry the per-model split (grid ADD bug, Dec 2026)", () => {
+  it("reports allocation for a product inheriting its category default and for its own config", async () => {
+    // Discovery has its OWN select; when it lacked the allocation fields every
+    // tempered-glass card offered a one-tap ADD the server then refused.
+    const stamp = Date.now().toString(36);
+    const category = await prisma.category.create({
+      data: {
+        name: `Glass ${stamp}`,
+        slug: `glass-${stamp}`,
+        status: "ACTIVE",
+        defaultAllocation: { kind: "DEVICE_MODEL", required: true, modelIds: [], packMultiple: 10 },
+      },
+      select: { id: true },
+    });
+    const base = { categoryId: category.id, price: 5000, status: "ACTIVE" as const, deletedAt: null };
+    const inherits = await prisma.product.create({
+      data: { ...base, name: `Inherit Glass ${stamp}`, slug: `inherit-${stamp}`, sku: `IG-${stamp}`.toUpperCase() },
+      select: { id: true },
+    });
+    const own = await prisma.product.create({
+      data: {
+        ...base,
+        name: `Own Glass ${stamp}`,
+        slug: `own-${stamp}`,
+        sku: `OG-${stamp}`.toUpperCase(),
+        allocation: { kind: "DEVICE_MODEL", required: true, modelIds: [] },
+      },
+      select: { id: true },
+    });
+    try {
+      for (const viewer of [ANON_VIEWER, APPROVED_VIEWER]) {
+        const out = await discoverProducts(viewer, { search: stamp, limit: 50 });
+        for (const id of [inherits.id, own.id]) {
+          const row = out.items.find((i) => i.id === id);
+          expect(row, `${viewer.kind} sees ${id}`).toBeDefined();
+          expect(row!.allocation?.required).toBe(true);
+        }
+        expect(out.items.find((i) => i.id === inherits.id)!.allocation?.packMultiple).toBe(10);
+      }
+    } finally {
+      await prisma.product.deleteMany({ where: { id: { in: [inherits.id, own.id] } } });
+      await prisma.category.delete({ where: { id: category.id } });
+    }
+  });
+});

@@ -565,9 +565,19 @@ function OrderLineRow({ line }: { line: OrderLineDTO }) {
           Qty {line.quantity} · {formatPaise(line.unitPricePaise)} each
         </p>
         {line.breakdown && line.breakdown.length > 0 ? (
-          <p className="mt-0.5 min-w-0 text-[0.65rem] leading-relaxed [overflow-wrap:anywhere] text-muted-foreground">
-            {line.breakdown.map((b) => `${b.qty} × ${b.modelName}`).join(" · ")}
-          </p>
+          // One chip per model, quantity first — staff pick from this list,
+          // so it must read at a glance even with 20+ models.
+          <ul aria-label={`Models for ${line.name}`} className="mt-1.5 flex min-w-0 flex-wrap gap-1">
+            {line.breakdown.map((b, i) => (
+              <li
+                key={`${b.modelName}-${i}`}
+                className="inline-flex max-w-full items-baseline gap-1 rounded-md border border-border bg-muted/50 px-1.5 py-0.5 text-xs [overflow-wrap:anywhere]"
+              >
+                <span className="font-semibold tabular-nums text-foreground">{b.qty}×</span>
+                <span className="text-foreground/80">{b.modelName}</span>
+              </li>
+            ))}
+          </ul>
         ) : null}
         {line.note ? (
           <p className="mt-1 rounded-md bg-muted/50 px-2 py-1 text-xs whitespace-pre-line text-muted-foreground">

@@ -21,6 +21,7 @@ import { StatusChip } from "@/components/common/StatusChip";
 import { BrandBadge } from "@/components/storefront/BrandBadge";
 import { HeartButton } from "@/components/storefront/wishlist/HeartButton";
 import { QuickAddToCart } from "@/components/storefront/cart/QuickAddToCart";
+import { CardModelAdd } from "@/components/storefront/allocation/CardModelAdd";
 import { staggerItemVariants } from "@/components/motion/primitives";
 import type { ListingItem } from "./types";
 import { canQuickAdd, keySpec, stockChipVariant, thumbUrl } from "./product-display";
@@ -158,10 +159,9 @@ function CompactRow({
         />
       </div>
 
-      {/* Quick add — swallow the click so it doesn't follow the row link. An
-          allocation product's flow is the breakdown builder on its page, so
-          it gets no one-tap add here. */}
-      {quickAdd && !product.allocation?.required ? (
+      {/* Quick add — swallow the click so it doesn't follow the row link. A
+          per-model product's ADD opens the model picker right here. */}
+      {quickAdd ? (
         <div
           className="shrink-0"
           onClick={(e) => {
@@ -169,11 +169,21 @@ function CompactRow({
             e.stopPropagation();
           }}
         >
-          <QuickAddToCart
-            productId={product.id}
-            moq={product.moq}
-            packMultiple={product.packMultiple}
-          />
+          {product.allocation?.required ? (
+            <CardModelAdd
+              productId={product.id}
+              productName={product.name}
+              moq={product.moq}
+              packMultiple={product.packMultiple}
+              allocation={product.allocation}
+            />
+          ) : (
+            <QuickAddToCart
+              productId={product.id}
+              moq={product.moq}
+              packMultiple={product.packMultiple}
+            />
+          )}
         </div>
       ) : null}
     </Link>

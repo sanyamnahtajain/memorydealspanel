@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 import { StatusChip } from "@/components/common/StatusChip";
 import { HeartButton } from "@/components/storefront/wishlist/HeartButton";
 import { QuickAddToCart } from "@/components/storefront/cart/QuickAddToCart";
+import { CardModelAdd } from "@/components/storefront/allocation/CardModelAdd";
 import type { ListingItem, SortKey } from "./types";
 import { canQuickAdd, keySpec, stockChipVariant, thumbUrl } from "./product-display";
 
@@ -261,13 +262,23 @@ function TableRow({
           variant/out-of-stock product renders an empty (aligned) cell. */}
       {canAddToCart ? (
         <td className="px-2 py-2 text-right">
-          {quickAdd && !product.allocation?.required ? (
+          {quickAdd ? (
             <div className="flex justify-end">
-              <QuickAddToCart
-                productId={product.id}
-                moq={product.moq}
-                packMultiple={product.packMultiple}
-              />
+              {product.allocation?.required ? (
+                <CardModelAdd
+                  productId={product.id}
+                  productName={product.name}
+                  moq={product.moq}
+                  packMultiple={product.packMultiple}
+                  allocation={product.allocation}
+                />
+              ) : (
+                <QuickAddToCart
+                  productId={product.id}
+                  moq={product.moq}
+                  packMultiple={product.packMultiple}
+                />
+              )}
             </div>
           ) : null}
         </td>

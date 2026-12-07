@@ -64,6 +64,12 @@ const PUBLIC_FIELDS = {
   // kind of drift that only shows up in a real browser: the DAL had the
   // field, the DTO mapped it, and every storefront row still said false.
   hasVariants: true,
+  // NON-MONETARY: the per-model split config (own + category default), which
+  // the DTO resolves into `product.allocation`. Without it every listing
+  // row said "no split needed", so cards offered a one-tap ADD the server
+  // then refused — the grid's ADD "did nothing" on tempered glass (Dec 2026).
+  allocation: true,
+  category: { select: { defaultAllocation: true } },
 } satisfies Prisma.ProductSelect;
 
 const PRICED_SELECT = {
