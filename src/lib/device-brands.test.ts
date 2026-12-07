@@ -6,7 +6,9 @@ import {
   inferProductBrands,
   modelBrand,
   modelSearchText,
+  modelNameKey,
   searchTokens,
+  tidyModelName,
 } from "./device-brands";
 
 describe("canonicalBrand", () => {
@@ -64,5 +66,27 @@ describe("modelBrand / search text", () => {
       "Zeta",
       "Other",
     ]);
+  });
+});
+
+describe("tidyModelName (one spelling per model)", () => {
+  it.each([
+    ["GALAXY S26 ULTRA", "Galaxy S26 Ultra"],
+    ["IPHONE XR", "iPhone XR"],
+    ["IPHONE 11 PRO MAX", "iPhone 11 Pro Max"],
+    ["Iphone 17 pro max", "iPhone 17 Pro Max"],
+    ["Iphone 17 Air", "iPhone 17 Air"],
+    ["GALAXY S23 FE 5G", "Galaxy S23 FE 5G"],
+    ["  Galaxy   S23  ", "Galaxy S23"],
+    ["Pixel 8a", "Pixel 8a"],
+    ["iQOO Z9", "iQOO Z9"],
+    ["Redmi Note 13 Pro+", "Redmi Note 13 Pro+"],
+    ["44MM SQUARE", "44MM Square"],
+  ])("%s → %s", (raw, tidy) => {
+    expect(tidyModelName(raw)).toBe(tidy);
+  });
+
+  it("makes case variants the same model", () => {
+    expect(modelNameKey("Iphone 17 pro")).toBe(modelNameKey("iPhone 17 Pro"));
   });
 });

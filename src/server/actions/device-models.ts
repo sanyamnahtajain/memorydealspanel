@@ -6,7 +6,7 @@ import { z } from "zod";
 import {
   bulkCreateDeviceModelsSchema,
   createDeviceModelSchema,
-  deviceModelBrandsSchema,
+  deviceModelCatalogSchema,
   deleteDeviceModelActionSchema,
   searchDeviceModelsSchema,
   setDeviceModelStatusActionSchema,
@@ -19,20 +19,20 @@ import { PERMISSIONS, type Permission } from "@/lib/permissions";
 import { writeAudit } from "@/server/security/audit";
 import { limit } from "@/server/security/ratelimit";
 import { parseAllocation } from "@/lib/allocation";
-import { inferProductBrands } from "@/lib/device-brands";
+import { inferProductBrands, type BrandedModel } from "@/lib/device-brands";
 import { prisma } from "@/server/db";
 import {
   bulkCreateDeviceModels,
   createDeviceModel,
   deleteDeviceModel,
   DeviceModelInUseError,
-  listDeviceBrands,
+  customerUsualModels,
+  listPickerModels,
   DuplicateDeviceModelError,
   searchDeviceModels,
   setDeviceModelStatus,
   updateDeviceModel,
   type BulkCreateReport,
-  type DeviceBrandOption,
   type DeviceModelOption,
   type DeviceModelRowData,
 } from "@/server/services/device-models";
@@ -293,29 +293,40 @@ export async function searchDeviceModelsAction(
   return { ok: true, data: models };
 }
 
-export interface DeviceModelBrands {
-  /** Brands in this product's scope, shop order. */
-  brands: DeviceBrandOption[];
-  /** The brand the picker should open on (the product names it), if any. */
+/** Everything the storefront model picker needs, loaded once per product. */
+export interface DeviceModelCatalog {
+  /** Every model the product allows, brand resolved, display order. */
+  models: BrandedModel[];
+  /** The brand the product names ("… CAMERA RING SAMSUNG"), if any. */
   preferred: string | null;
+  /** Model ids this customer ordered before, most-ordered first. */
+  usual: string[];
 }
 
 /**
- * The brand buttons above a product's model picker ("Samsung 102 · Apple 36
- * · Vivo 73 …"), with the brand the product itself is for picked first.
+ * The model picker's data: the product's whole allowed list (the picker
+ * filters and ranks it on the device, so brand taps and typing are instant —
+ * even on a slow phone network), the brand to open on, and the buyer's
+ * usual models.
  */
-export async function deviceModelBrandsAction(
+export async function deviceModelCatalogAction(
   input: unknown,
-): Promise<ActionResult<DeviceModelBrands>> {
+): Promise<ActionResult<DeviceModelCatalog>> {
   const gate = await requirePickerViewer();
   if (!gate.ok) return gate;
 
-  const parsed = deviceModelBrandsSchema.safeParse(input);
+  const parsed = deviceModelCatalogSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
 
-  const scope = await productScope(parsed.data.productId);
-  const brands = await listDeviceBrands(scope.ids);
-  const preferred =
-    scope.preferBrands.find((b) => brands.some((x) => x.label === b)) ?? null;
-  return { ok: true, data: { brands, preferred } };
+  try {
+    const scope = await productScope(parsed.data.productId);
+    const models = await listPickerModels(scope.ids);
+    const preferred = scope.preferBrands.find((b) => models.some((m) => m.brand === b)) ?? null;
+    const viewer = await resolveViewer();
+    const usual = isCustomer(viewer) ? await customerUsualModels(viewer.customerId, models) : [];
+    return { ok: true, data: { models, preferred, usual } };
+  } catch (error) {
+    console.error("[actions/device-models] catalog failed:", error);
+    return { ok: false, error: "Could not load models. Please retry." };
+  }
 }

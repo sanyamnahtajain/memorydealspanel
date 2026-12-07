@@ -60,7 +60,7 @@ export const searchDeviceModelsSchema = z.object({
   limit: z.number().int().min(1).max(200).default(50),
 });
 
-/** Brand buttons for a product's picker. */
-export const deviceModelBrandsSchema = z.object({
+/** The storefront model picker's one-shot load for a product. */
+export const deviceModelCatalogSchema = z.object({
   productId: objectIdSchema.optional(),
 });

@@ -120,3 +120,130 @@ export function modelSearchText(model: { name: string; brandName: string | null 
 export function searchTokens(query: string): string[] {
   return words(query).trim().split(" ").filter(Boolean);
 }
+
+/* ------------------------------------------------------------------ */
+/* Ranking — ONE implementation, used by the server search and by the */
+/* picker on the device (which filters the whole list instantly).      */
+/* ------------------------------------------------------------------ */
+
+/** A model as pickers see it: canonical brand already resolved. */
+export interface BrandedModel {
+  id: string;
+  name: string;
+  brand: string;
+}
+
+const natural = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+/** Natural name order: "S9" before "S10". */
+export function compareModelNames(a: string, b: string): number {
+  return natural.compare(a, b);
+}
+
+/**
+ * Default list order: brands in shop order, then the admin's sort order,
+ * then natural name order.
+ */
+export function compareModelsDefault(
+  a: { name: string; brand: string; sortOrder?: number },
+  b: { name: string; brand: string; sortOrder?: number },
+): number {
+  return (
+    compareBrands(a.brand, b.brand) ||
+    (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+    compareModelNames(a.name, b.name)
+  );
+}
+
+/**
+ * Filter + rank models that are ALREADY in default order.
+ *
+ *  - every typed word must appear in the name, brand or a brand alias
+ *    ("samsung s23", "s23 galaxy");
+ *  - `brand` keeps one brand;
+ *  - name-prefix matches first, then a name word starting with the first
+ *    typed word, then anything else; ties go to `preferBrands` (the brands
+ *    the product is for), then the incoming order.
+ */
+export function rankModels<T extends BrandedModel>(
+  models: readonly T[],
+  opts: { query?: string; brand?: string | null; preferBrands?: readonly string[] } = {},
+): T[] {
+  const tokens = searchTokens(opts.query ?? "");
+  const want = opts.brand ? (canonicalBrand(opts.brand) ?? "").toLowerCase() : null;
+  const prefer = new Map((opts.preferBrands ?? []).map((b, i) => [b, i] as const));
+  const q = tokens.join(" ");
+
+  const hits: { m: T; r: number; i: number }[] = [];
+  models.forEach((m, i) => {
+    if (want && m.brand.toLowerCase() !== want) return;
+    if (tokens.length === 0) return void hits.push({ m, r: 0, i });
+    const hay = modelSearchText({ name: m.name, brandName: m.brand });
+    if (!tokens.every((t) => hay.includes(t))) return;
+    const name = searchTokens(m.name).join(" ");
+    const r = name.startsWith(q) ? 0 : ` ${name}`.includes(` ${tokens[0]}`) ? 1 : 2;
+    hits.push({ m, r, i });
+  });
+  const pr = (b: string) => prefer.get(b) ?? prefer.size;
+  hits.sort((a, b) => a.r - b.r || pr(a.m.brand) - pr(b.m.brand) || a.i - b.i);
+  return hits.map((h) => h.m);
+}
+
+/** Brand buttons: every brand present with its model count, shop order. */
+export function summarizeBrands(models: readonly { brand: string }[]): { label: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const m of models) counts.set(m.brand, (counts.get(m.brand) ?? 0) + 1);
+  return [...counts.entries()]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => compareBrands(a.label, b.label));
+}
+
+/** What a brand's models are usually called ("iPhone 15", "Pixel 8"). */
+export function brandFamilyLabel(brand: string): string {
+  return brand === "Apple" ? "iPhone" : brand === "Google" ? "Pixel" : brand;
+}
+
+/** Lowercase words that name a brand (its label and aliases). */
+export function brandWords(brand: string): readonly string[] {
+  const entry = BRAND_WORDS.find(([label]) => label === brand);
+  return entry ? [brand.toLowerCase(), ...entry[1]] : [brand.toLowerCase()];
+}
+
+/* ------------------------------------------------------------------ */
+/* Model names — one spelling per model                                */
+/* ------------------------------------------------------------------ */
+
+const SUFFIX_WORDS = new Set(["pro", "max", "plus", "ultra", "air", "lite", "edge", "neo", "fold", "flip", "prime", "power", "play"]);
+
+/**
+ * Tidy a model name typed or pasted by an admin, so the list reads cleanly
+ * and "IPHONE 11" / "Iphone 17 pro" never sit next to "iPhone 12":
+ *  - iphone/ipad in any case → iPhone/iPad;
+ *  - an ALL-CAPS name → title case, keeping codes upper ("GALAXY S26 ULTRA"
+ *    → "Galaxy S26 Ultra", "IPHONE XR" → "iPhone XR", "5G", "FE");
+ *  - otherwise only lowercase suffixes are fixed ("17 pro max" → "17 Pro
+ *    Max"); deliberate casing ("iQOO", "Pixel 8a") is left alone.
+ */
+export function tidyModelName(name: string): string {
+  const clean = name.replace(/\s+/g, " ").trim();
+  const allCaps = /[A-Z]/.test(clean) && !/[a-z]/.test(clean);
+  return clean
+    .split(" ")
+    .map((w) => {
+      const lower = w.toLowerCase();
+      if (lower === "iphone") return "iPhone";
+      if (lower === "ipad") return "iPad";
+      if (allCaps) {
+        if (/\d/.test(w) || /^[A-Z]{1,2}\+?$/.test(w)) return w;
+        return w[0] + w.slice(1).toLowerCase();
+      }
+      if (w === lower && SUFFIX_WORDS.has(lower)) return lower[0].toUpperCase() + lower.slice(1);
+      return w;
+    })
+    .join(" ");
+}
+
+/** Duplicate key: two names with the same key are the same model. */
+export function modelNameKey(name: string): string {
+  return tidyModelName(name).toLowerCase();
+}

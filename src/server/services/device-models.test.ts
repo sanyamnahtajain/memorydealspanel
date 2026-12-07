@@ -98,3 +98,27 @@ describe("listDeviceBrands", () => {
     ]);
   });
 });
+
+describe("one spelling per model on save", () => {
+  it("tidies the name and refuses a case-variant duplicate", async () => {
+    const { createDeviceModel, updateDeviceModel, bulkCreateDeviceModels } = await import("./device-models");
+    const made = await createDeviceModel({ name: `GALAXY Q99 ULTRA ${TAG.toUpperCase()}`, sortOrder: 0, status: "ACTIVE" });
+    ids.push(made.id);
+    expect(made.name).toBe(`Galaxy Q99 Ultra ${TAG.toUpperCase()}`);
+
+    await expect(
+      createDeviceModel({ name: `galaxy q99 ultra ${TAG}`, sortOrder: 0, status: "ACTIVE" }),
+    ).rejects.toThrow(/already exists/);
+
+    const other = await createDeviceModel({ name: `Galaxy Q98 ${TAG}`, sortOrder: 0, status: "ACTIVE" });
+    ids.push(other.id);
+    await expect(updateDeviceModel(other.id, { name: `GALAXY Q99 ULTRA ${TAG}` })).rejects.toThrow(/already exists/);
+
+    const report = await bulkCreateDeviceModels(`Galaxy q99 ultra ${TAG}\nIPHONE 99 PRO ${TAG.toUpperCase()}`);
+    expect(report.skippedExisting).toHaveLength(1);
+    expect(report.created).toBe(1);
+    const iphone = await prisma.deviceModel.findFirst({ where: { name: { contains: TAG, mode: "insensitive" }, slug: { not: { startsWith: TAG } }, NOT: { id: { in: ids } } } });
+    ids.push(iphone!.id);
+    expect(iphone!.name).toBe(`iPhone 99 Pro ${TAG.toUpperCase()}`);
+  });
+});

@@ -5,26 +5,34 @@
  * pack errors (red text under the row, mirroring the server rule), the
  * search box filtering the chosen rows, the pinned "N models · M pcs" bar,
  * and the paste mode filling rows + reporting unmatched lines plainly.
+ * the model picker (brands, fallthrough search, usual models, typed lines).
  * Both server actions are mocked — this is a pure client-behaviour test.
  */
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
-const searchDeviceModelsAction = vi.fn<
-  (input: unknown) => Promise<{
-    ok: true;
-    data: { id: string; name: string; brandName: string | null }[];
-  }>
->(async () => ({ ok: true, data: [] }));
-type Brands = { brands: { label: string; count: number }[]; preferred: string | null };
-const NO_BRANDS: Brands = { brands: [], preferred: null };
-const deviceModelBrandsAction = vi.fn<(input: unknown) => Promise<{ ok: true; data: Brands }>>(
-  async () => ({ ok: true, data: NO_BRANDS }),
+type Catalog = {
+  models: { id: string; name: string; brand: string }[];
+  preferred: string | null;
+  usual: string[];
+};
+const CATALOG: Catalog = {
+  models: [
+    { id: "a", name: "S23 Ultra", brand: "Samsung" },
+    { id: "s", name: "Galaxy S23", brand: "Samsung" },
+    { id: "b", name: "iPhone 15", brand: "Apple" },
+    { id: "v", name: "Vivo Y28", brand: "Vivo" },
+    { id: "c", name: "Pixel 8", brand: "Google" },
+  ],
+  preferred: null,
+  usual: [],
+};
+const deviceModelCatalogAction = vi.fn<(input: unknown) => Promise<{ ok: true; data: Catalog }>>(
+  async () => ({ ok: true, data: CATALOG }),
 );
 vi.mock("@/server/actions/device-models", () => ({
-  searchDeviceModelsAction: (input: unknown) => searchDeviceModelsAction(input),
-  deviceModelBrandsAction: (input: unknown) => deviceModelBrandsAction(input),
+  deviceModelCatalogAction: (input: unknown) => deviceModelCatalogAction(input),
 }));
 
 const matchBreakdownPasteAction = vi.fn();
@@ -36,15 +44,21 @@ import {
   ModelAllocationBuilder,
   type AllocationRow,
 } from "./ModelAllocationBuilder";
+import { __resetModelCatalogCache } from "./use-model-catalog";
 
 afterEach(() => {
   cleanup();
   matchBreakdownPasteAction.mockReset();
-  searchDeviceModelsAction.mockClear();
-  searchDeviceModelsAction.mockResolvedValue({ ok: true, data: [] });
-  deviceModelBrandsAction.mockClear();
-  deviceModelBrandsAction.mockResolvedValue({ ok: true, data: NO_BRANDS });
+  deviceModelCatalogAction.mockClear();
+  deviceModelCatalogAction.mockResolvedValue({ ok: true, data: CATALOG });
+  __resetModelCatalogCache();
 });
+
+/** Open the picker and wait for the list. */
+async function openPicker() {
+  fireEvent.click(screen.getByRole("button", { name: /Add (more )?models/ }));
+  return screen.findByRole("dialog");
+}
 
 const S23: AllocationRow = { modelId: "a", name: "S23 Ultra", qty: 20 };
 const IPHONE: AllocationRow = { modelId: "b", name: "iPhone 15", qty: 15 };
@@ -141,64 +155,49 @@ describe("per-model minimum (allocation minPerModel)", () => {
   });
 
   it("a newly picked model starts AT the aligned minimum, not at one pack", async () => {
-    searchDeviceModelsAction.mockResolvedValue({
-      ok: true,
-      data: [{ id: "c", name: "Pixel 8", brandName: "Google" }],
-    });
     const onChange = renderBuilder([], vi.fn(), { minPerModel: 25 });
-    fireEvent.change(screen.getByLabelText("Search device models"), {
-      target: { value: "pixel" },
-    });
-    // Debounced server search → the result row appears, then gets picked.
-    fireEvent.mouseDown(await screen.findByRole("option", { name: /Pixel 8/ }));
-    expect(onChange).toHaveBeenCalledWith([
-      { modelId: "c", name: "Pixel 8", qty: 30 },
-    ]);
+    await openPicker();
+    fireEvent.click(await screen.findByRole("tab", { name: /Google/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Pixel 8" }));
+    expect(onChange).toHaveBeenCalledWith([{ modelId: "c", name: "Pixel 8", qty: 30 }]);
   });
 
   it("without the knob a new model still starts at one pack", async () => {
-    searchDeviceModelsAction.mockResolvedValue({
-      ok: true,
-      data: [{ id: "c", name: "Pixel 8", brandName: "Google" }],
-    });
     const onChange = renderBuilder([]);
-    fireEvent.change(screen.getByLabelText("Search device models"), {
-      target: { value: "pixel" },
-    });
-    fireEvent.mouseDown(await screen.findByRole("option", { name: /Pixel 8/ }));
-    expect(onChange).toHaveBeenCalledWith([
-      { modelId: "c", name: "Pixel 8", qty: 10 },
-    ]);
+    await openPicker();
+    fireEvent.click(await screen.findByRole("tab", { name: /Google/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Pixel 8" }));
+    expect(onChange).toHaveBeenCalledWith([{ modelId: "c", name: "Pixel 8", qty: 10 }]);
   });
 });
 
-describe("filtering the chosen rows", () => {
-  it("typing in the search box narrows the visible rows", () => {
-    renderBuilder([S23, IPHONE]);
-    fireEvent.change(screen.getByLabelText("Search device models"), {
-      target: { value: "s23" },
-    });
+describe("finding in a long chosen list", () => {
+  const many: AllocationRow[] = Array.from({ length: 7 }, (_, i) => ({ modelId: `m${i}`, name: `Model ${i}`, qty: 10 }));
+
+  it("a long list gets a find box that narrows the rows", () => {
+    renderBuilder([S23, ...many]);
+    fireEvent.change(screen.getByLabelText("Find in your list"), { target: { value: "s23" } });
     expect(screen.getByText("S23 Ultra")).toBeInTheDocument();
-    expect(screen.queryByText("iPhone 15")).not.toBeInTheDocument();
-    expect(screen.getByText(/Showing 1 of 2 models/)).toBeInTheDocument();
+    expect(screen.queryByText("Model 1")).not.toBeInTheDocument();
+    expect(screen.getByText(/Showing 1 of 8 models/)).toBeInTheDocument();
+  });
+
+  it("a short list has no find box", () => {
+    renderBuilder([S23, IPHONE]);
+    expect(screen.queryByLabelText("Find in your list")).not.toBeInTheDocument();
   });
 });
 
 describe("adding a custom (typed) model", () => {
-  it("offers an 'Add as typed' row when the search matches nothing", async () => {
+  it("offers 'Add as typed' when the search matches nothing", async () => {
     const onChange = renderBuilder([]);
-    fireEvent.change(screen.getByLabelText("Search device models"), {
-      target: { value: "  Nokia   3310 " },
-    });
-    // The add row needs no server round-trip — it renders from the query.
-    const addRow = await screen.findByRole("option", {
-      name: /Add “Nokia 3310”/,
-    });
-    fireEvent.mouseDown(addRow);
+    await openPicker();
+    // No product brand, no history → opens on the first brand (Samsung).
+    await screen.findByRole("button", { name: "Add Galaxy S23" });
+    fireEvent.change(screen.getByLabelText("Search models"), { target: { value: "  Nokia   3310 " } });
+    fireEvent.click(await screen.findByRole("button", { name: "Add Nokia 3310" }));
     // Starts at one pack (rules.min), exactly like a master model.
-    expect(onChange).toHaveBeenCalledWith([
-      { modelId: null, custom: true, name: "Nokia 3310", qty: 10 },
-    ]);
+    expect(onChange).toHaveBeenCalledWith([{ modelId: null, custom: true, name: "Nokia 3310", qty: 10 }]);
   });
 
   it("renders a custom row untagged and unabridged, editable like any row", () => {
@@ -219,31 +218,22 @@ describe("adding a custom (typed) model", () => {
     expect(onChange).toHaveBeenCalledWith([]);
   });
 
-  it("blocks a typed duplicate of an already-chosen row (case-insensitive)", async () => {
-    const onChange = renderBuilder([S23]);
-    fireEvent.change(screen.getByLabelText("Search device models"), {
-      target: { value: "s23-ULTRA" },
-    });
-    const addRow = await screen.findByRole("option", { name: /Add “s23-ULTRA”/ });
-    expect(addRow).toBeDisabled();
-    expect(addRow).toHaveTextContent("Added");
-    fireEvent.mouseDown(addRow);
-    expect(onChange).not.toHaveBeenCalled();
+  it("never offers a typed duplicate of an already-chosen row (case-insensitive)", async () => {
+    renderBuilder([S23]);
+    await openPicker();
+    // No product brand, no history → opens on the first brand (Samsung).
+    await screen.findByRole("button", { name: "Add Galaxy S23" });
+    fireEvent.change(screen.getByLabelText("Search models"), { target: { value: "s23-ULTRA" } });
+    expect(screen.queryByRole("button", { name: /Add “?s23-ULTRA/ })).not.toBeInTheDocument();
   });
 
-  it("hides the add row when a suggestion IS the typed name — pick the master row", async () => {
-    searchDeviceModelsAction.mockResolvedValue({
-      ok: true,
-      data: [{ id: "c", name: "Pixel 8", brandName: "Google" }],
-    });
+  it("no typed option when the typed name IS a master model — pick that row", async () => {
     renderBuilder([]);
-    fireEvent.change(screen.getByLabelText("Search device models"), {
-      target: { value: "pixel-8" },
-    });
-    await screen.findByRole("option", { name: /Pixel 8/ });
-    expect(
-      screen.queryByRole("option", { name: /Add “/ }),
-    ).not.toBeInTheDocument();
+    await openPicker();
+    // No product brand, no history → opens on the first brand (Samsung).
+    await screen.findByRole("button", { name: "Add Galaxy S23" });
+    fireEvent.change(screen.getByLabelText("Search models"), { target: { value: "pixel-8" } });
+    expect(screen.queryByRole("button", { name: /pixel-8/i })).not.toBeInTheDocument();
   });
 });
 
@@ -300,49 +290,57 @@ describe("paste mode", () => {
   });
 });
 
-describe("brand buttons (customer report: a Samsung glass listed only iPhones)", () => {
-  const BRANDS: Brands = {
-    brands: [
-      { label: "Samsung", count: 102 },
-      { label: "Apple", count: 36 },
-      { label: "Vivo", count: 73 },
-    ],
-    preferred: "Samsung",
-  };
-
-  it("opens on the brand the product is for and lists that brand's models", async () => {
-    deviceModelBrandsAction.mockResolvedValue({ ok: true, data: BRANDS });
-    searchDeviceModelsAction.mockResolvedValue({
-      ok: true,
-      data: [{ id: "s", name: "Galaxy S23", brandName: "Samsung" }],
-    });
+describe("model picker (customer report: a Samsung glass listed only iPhones)", () => {
+  it("opens on the brand the product is for, and a brand tap lists that brand", async () => {
+    deviceModelCatalogAction.mockResolvedValue({ ok: true, data: { ...CATALOG, preferred: "Samsung" } });
     renderBuilder([]);
-    const samsung = await screen.findByRole("button", { name: /Samsung/ });
-    expect(samsung).toHaveAttribute("aria-pressed", "true");
+    await openPicker();
+    expect(await screen.findByRole("tab", { name: /Samsung/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "Add Galaxy S23" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add iPhone 15" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Vivo/ }));
-    expect(screen.getByRole("button", { name: /Vivo/ })).toHaveAttribute("aria-pressed", "true");
-    expect(await screen.findByRole("option", { name: /Galaxy S23/ })).toBeInTheDocument();
-    expect(searchDeviceModelsAction).toHaveBeenLastCalledWith(
-      expect.objectContaining({ brand: "Vivo", limit: 200 }),
-    );
-
-    // The chip row and the list header both offer it.
-    fireEvent.click(screen.getAllByRole("button", { name: "All brands" })[0]);
-    await vi.waitFor(() =>
-      expect(searchDeviceModelsAction).toHaveBeenLastCalledWith(
-        expect.not.objectContaining({ brand: expect.anything() }),
-      ),
-    );
+    fireEvent.click(screen.getByRole("tab", { name: /Vivo/ }));
+    expect(screen.getByRole("button", { name: "Add Vivo Y28" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add Galaxy S23" })).not.toBeInTheDocument();
   });
 
-  it("shows no brand row when there is only one brand to pick", async () => {
-    deviceModelBrandsAction.mockResolvedValue({
-      ok: true,
-      data: { brands: [{ label: "Samsung", count: 8 }], preferred: null },
-    });
+  it("search with no match in this brand shows other brands' matches right below", async () => {
+    deviceModelCatalogAction.mockResolvedValue({ ok: true, data: { ...CATALOG, preferred: "Samsung" } });
     renderBuilder([]);
-    await vi.waitFor(() => expect(deviceModelBrandsAction).toHaveBeenCalled());
-    expect(screen.queryByRole("group", { name: "Phone brand" })).toBeNull();
+    await openPicker();
+    await screen.findByRole("button", { name: "Add Galaxy S23" });
+    fireEvent.change(screen.getByLabelText("Search models"), { target: { value: "iphone" } });
+    expect(screen.getByText(/No Samsung model matches/)).toBeInTheDocument();
+    expect(screen.getByText("In other brands")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add iPhone 15" })).toBeInTheDocument();
+  });
+
+  it("a repeat buyer lands on the models they ordered before", async () => {
+    deviceModelCatalogAction.mockResolvedValue({ ok: true, data: { ...CATALOG, usual: ["v", "b"] } });
+    renderBuilder([]);
+    await openPicker();
+    expect(await screen.findByRole("tab", { name: /Ordered before/ })).toHaveAttribute("aria-selected", "true");
+    const adds = screen.getAllByRole("button", { name: /^Add / }).map((b) => b.getAttribute("aria-label"));
+    expect(adds).toEqual(["Add Vivo Y28", "Add iPhone 15"]);
+  });
+
+  it("a chosen model shows its stepper in the list; Done closes the picker", async () => {
+    const onChange = renderBuilder([{ modelId: "c", name: "Pixel 8", qty: 10 }]);
+    await openPicker();
+    fireEvent.click(await screen.findByRole("tab", { name: /Google/ }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByLabelText("More Pixel 8"));
+    expect(onChange).toHaveBeenCalledWith([{ modelId: "c", name: "Pixel 8", qty: 20 }]);
+    fireEvent.click(within(dialog).getByRole("button", { name: /Done/ }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("a failed load says so and retries", async () => {
+    deviceModelCatalogAction.mockResolvedValueOnce({ ok: false, error: "Network down" } as never);
+    renderBuilder([]);
+    await openPicker();
+    expect(await screen.findByText("Couldn't load the models")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+    expect(await screen.findByRole("button", { name: "Add Galaxy S23" })).toBeInTheDocument();
   });
 });
