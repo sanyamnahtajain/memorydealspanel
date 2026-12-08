@@ -8,16 +8,18 @@ import { Switch } from "@/components/ui/switch";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { searchDeviceModelsAction } from "@/server/actions/device-models";
+import { ModelQuickAdd } from "./ModelQuickAdd";
 
 /**
  * AllocationField — the product editor's "Model allocation" controls:
  * the require-a-breakdown toggle plus an OPTIONAL model allow-list.
  *
- * The allow-list is search-first (the master holds hundreds of rows) and
- * renders the picked models as removable chips. Leaving it EMPTY means every
- * ACTIVE model is allowed — the right default for products like tempered
- * glass that fit any phone; restrict only when a product genuinely covers a
- * subset (e.g. a camera-lens film cut for a few flagships).
+ * The allow-list takes a search per model OR whole groups at once (Quick
+ * add: "All Apple", "iPhone 18", "Galaxy S series"), and renders the picked
+ * models as removable chips. Leaving it EMPTY allows every ACTIVE model of
+ * every brand — only right for a product that truly fits any phone. Most
+ * glass is cut for one family (owner, Dec 2026: an iPhone-only glass must
+ * never offer Vivo), so the editor says plainly what empty means.
  */
 
 export interface AllocationModelRef {
@@ -99,12 +101,24 @@ export function AllocationField({
 
       {enabled ? (
         <div className="space-y-2 rounded-lg border border-border px-3 py-2.5">
-          <p className="text-xs font-medium text-foreground">
-            Limit to specific models{" "}
-            <span className="font-normal text-muted-foreground">
-              (optional — empty allows every active model)
-            </span>
-          </p>
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="text-xs font-medium text-foreground">
+              Models this product is for{" "}
+              <span className="font-normal text-muted-foreground">
+                — buyers see only these
+              </span>
+            </p>
+            {models.length > 0 ? (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => onModelsChange([])}
+                className="shrink-0 text-xs font-medium text-muted-foreground hover:text-destructive"
+              >
+                Clear all
+              </button>
+            ) : null}
+          </div>
 
           <div className="relative max-w-sm">
             <Search
@@ -172,8 +186,15 @@ export function AllocationField({
             ) : null}
           </div>
 
+          <ModelQuickAdd models={models} onModelsChange={onModelsChange} disabled={disabled} />
+
           {models.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
+            <p className="pt-1 text-xs font-medium text-foreground tabular-nums">
+              {models.length} {models.length === 1 ? "model" : "models"} allowed
+            </p>
+          ) : null}
+          {models.length > 0 ? (
+            <div className="flex max-h-48 flex-wrap gap-1.5 overflow-auto">
               {models.map((m) => (
                 <span
                   key={m.id}
@@ -193,8 +214,10 @@ export function AllocationField({
               ))}
             </div>
           ) : (
-            <p className="text-xs text-muted-foreground">
-              All active models are allowed.
+            <p className="rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+              No list yet — buyers will see <strong>every</strong> model of
+              every brand. If this product is only for some phones (e.g. only
+              iPhones), add them above.
             </p>
           )}
         </div>
