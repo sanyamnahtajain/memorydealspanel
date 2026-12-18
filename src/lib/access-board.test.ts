@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { accessSlice, copyableList, reminderMessage, type AccessBoardEntry } from "./access-board";
+import { accessSlice, compactRupees, copyableList, reminderMessage, type AccessBoardEntry } from "./access-board";
 
 // 18 Dec 2026, 14:00 IST.
 const NOW = new Date("2026-12-18T08:30:00.000Z");
@@ -62,5 +62,29 @@ describe("copyableList", () => {
   it("week/active lists carry each shop's end date", () => {
     const text = copyableList("week", [entry({ expiresAt: ist("2026-12-22T10:00:00").toISOString() })], NOW);
     expect(text).toContain("1. Patel Mobile (Dahod) — 22 Dec");
+  });
+});
+
+describe("win-back list", () => {
+  it("shows past business, order count and when access ended", () => {
+    const text = copyableList(
+      "winback",
+      [
+        entry({ businessName: "Sharda Telecom", city: "Patna", ordersTotal: 1, valueTotalPaise: 14_000_000, expiresAt: ist("2026-11-22T10:00:00").toISOString() }),
+        entry({ customerId: "c2", businessName: "Coverzone", city: null, ordersTotal: 3, valueTotalPaise: 4_500_000, expiresAt: ist("2026-12-08T10:00:00").toISOString() }),
+      ],
+      NOW,
+    );
+    expect(text).toBe(
+      "Pehle order kiya, ab access khatam — wapas laao — 2 dukaan:\n1. Sharda Telecom (Patna) — ₹1.4 L, 1 order, khatam 22 Nov\n2. Coverzone — ₹45k, 3 orders, khatam 8 Dec",
+    );
+  });
+
+  it("compactRupees reads like a shopkeeper would say it", () => {
+    expect(compactRupees(80_000)).toBe("₹800");
+    expect(compactRupees(4_560_000)).toBe("₹46k");
+    expect(compactRupees(10_000_000)).toBe("₹1 L");
+    expect(compactRupees(12_500_000)).toBe("₹1.3 L");
+    expect(compactRupees(250_000_000)).toBe("₹25 L");
   });
 });

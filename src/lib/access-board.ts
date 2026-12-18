@@ -12,7 +12,7 @@ import { istDaysUntil } from "@/lib/notify/expiry-milestones";
  * the team group.
  */
 
-export const ACCESS_VIEWS = ["tomorrow", "today", "week", "lapsed", "active"] as const;
+export const ACCESS_VIEWS = ["tomorrow", "today", "week", "lapsed", "winback", "active"] as const;
 export type AccessView = (typeof ACCESS_VIEWS)[number];
 
 /** How far back a lapse still counts as "just lapsed" (win-back list). */
@@ -32,6 +32,9 @@ export interface AccessBoardEntry {
   lastOrderAt: string | null;
   /** Non-cancelled orders in the last 30 days. */
   orders30: number;
+  /** All-time non-cancelled orders and their payable value (win-back list). */
+  ordersTotal?: number;
+  valueTotalPaise?: number;
 }
 
 /**
@@ -39,7 +42,7 @@ export interface AccessBoardEntry {
  * "active" — `active` is everyone who can see prices right now; the other
  * views are the time slices the team acts on.
  */
-export function accessSlice(expiresAt: Date | null, now: Date): Exclude<AccessView, "active"> | null {
+export function accessSlice(expiresAt: Date | null, now: Date): Exclude<AccessView, "active" | "winback"> | null {
   if (!expiresAt) return null;
   const days = istDaysUntil(expiresAt, now);
   if (expiresAt.getTime() <= now.getTime()) return days >= -LAPSED_LOOKBACK_DAYS ? "lapsed" : null;
@@ -95,6 +98,7 @@ const VIEW_TITLE: Record<AccessView, (now: Date) => string> = {
   tomorrow: (now) => `Kal (${shortIstDate(new Date(now.getTime() + 86_400_000))}) access khatam`,
   week: () => `Agle ${WEEK_DAYS} din mein access khatam`,
   lapsed: () => `Pichhle ${LAPSED_LOOKBACK_DAYS} din mein access khatam, renew nahi hua`,
+  winback: () => "Pehle order kiya, ab access khatam — wapas laao",
   active: () => "Website pe price dekh rahe (access live)",
 };
 
@@ -106,6 +110,10 @@ export function viewTitle(view: AccessView, now: Date): string {
 export function copyableList(view: AccessView, entries: readonly AccessBoardEntry[], now: Date): string {
   const lines = entries.map((e, i) => {
     const city = e.city?.trim() ? ` (${e.city.trim()})` : "";
+    if (view === "winback") {
+      const ended = e.expiresAt ? `, khatam ${shortIstDate(new Date(e.expiresAt))}` : "";
+      return `${i + 1}. ${e.businessName.trim()}${city} — ${compactRupees(e.valueTotalPaise ?? 0)}, ${e.ordersTotal ?? 0} ${(e.ordersTotal ?? 0) === 1 ? "order" : "orders"}${ended}`;
+    }
     const when =
       view === "week" || view === "active" || view === "lapsed"
         ? e.expiresAt
@@ -115,6 +123,14 @@ export function copyableList(view: AccessView, entries: readonly AccessBoardEntr
     return `${i + 1}. ${e.businessName.trim()}${city}${when}`;
   });
   return [`${viewTitle(view, now)} — ${entries.length} dukaan:`, ...lines].join("\n");
+}
+
+/** "₹1.2 L" / "₹45k" / "₹800" — short Indian amounts for lists. */
+export function compactRupees(paise: number): string {
+  const rupees = Math.round(paise / 100);
+  if (rupees >= 100_000) return `₹${(rupees / 100_000).toFixed(rupees >= 1_000_000 ? 0 : 1).replace(/\.0$/, "")} L`;
+  if (rupees >= 1_000) return `₹${Math.round(rupees / 1_000)}k`;
+  return `₹${rupees}`;
 }
 
 /** "Last order 12 Nov" / "Never ordered". */

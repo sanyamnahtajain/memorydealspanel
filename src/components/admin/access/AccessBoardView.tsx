@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/common";
 import { buildWhatsAppLink } from "@/lib/whatsapp-link";
 import {
+  compactRupees,
   copyableList,
   lastOrderLabel,
   reminderMessage,
@@ -27,6 +28,7 @@ import {
 
 const TABS: { view: AccessView; label: string }[] = [
   { view: "tomorrow", label: "Kal khatam" },
+  { view: "winback", label: "Wapas laao" },
   { view: "today", label: "Aaj khatam" },
   { view: "week", label: "Is hafte" },
   { view: "lapsed", label: "Renew nahi hua" },
@@ -46,6 +48,13 @@ export function AccessBoardView({
   now: number;
 }) {
   const at = React.useMemo(() => new Date(now), [now]);
+  const tabsRef = React.useRef<HTMLElement>(null);
+  // Keep the open tab in sight on a phone (the row scrolls sideways).
+  React.useEffect(() => {
+    const row = tabsRef.current;
+    const tab = row?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (row && tab) row.scrollTo?.({ left: Math.max(0, tab.offsetLeft - 16) });
+  }, [view]);
   const [copied, setCopied] = React.useState(false);
   const [find, setFind] = React.useState("");
 
@@ -67,7 +76,7 @@ export function AccessBoardView({
 
   return (
     <div className="space-y-4">
-      <nav aria-label="Access lists" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
+      <nav ref={tabsRef} aria-label="Access lists" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
         {TABS.map((t) => {
           const active = t.view === view;
           return (
@@ -163,6 +172,11 @@ function Row({ entry, now }: { entry: AccessBoardEntry; now: Date }) {
             {entry.orders30 > 0 ? ` · ${entry.orders30} in 30 days` : ""}
           </span>
         </p>
+        {entry.ordersTotal ? (
+          <p className="mt-0.5 text-xs font-medium text-foreground">
+            {entry.ordersTotal} {entry.ordersTotal === 1 ? "order" : "orders"} · {compactRupees(entry.valueTotalPaise ?? 0)} total
+          </p>
+        ) : null}
       </div>
       <a
         href={wa}

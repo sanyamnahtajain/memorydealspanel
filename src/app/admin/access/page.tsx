@@ -38,7 +38,7 @@ export default async function AdminAccessPage({
   const view = parseView(raw);
   const now = new Date();
   const board = await getAccessBoard(now);
-  const entries = view === "active" ? board.active : board.slices[view];
+  const entries = view === "active" ? board.active : view === "winback" ? board.winback : board.slices[view];
   const shops = board.counts.active - board.counts.neverExpires;
 
   return (
@@ -57,7 +57,12 @@ export default async function AdminAccessPage({
           />
           <StatCard size="compact" label="Ends tomorrow" value={board.counts.tomorrow} deltaLabel={`${board.counts.today} end today`} />
           <StatCard size="compact" label="Ends this week" value={board.counts.week} deltaLabel="after tomorrow" />
-          <StatCard size="compact" label="Lapsed, not renewed" value={board.counts.lapsed} deltaLabel="last 7 days" />
+          <StatCard
+            size="compact"
+            label="Past buyers, access ended"
+            value={board.counts.winback}
+            deltaLabel={`${board.counts.lapsed} ended in the last 7 days`}
+          />
         </div>
         <AccessBoardView
           view={view}

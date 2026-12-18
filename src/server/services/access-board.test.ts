@@ -40,6 +40,21 @@ afterAll(async () => {
   await prisma.customer.deleteMany({ where: { id: { in: made } } });
 });
 
+let seq = 0;
+async function order(customerId: string, paise: number, status: "PLACED" | "CANCELLED" = "PLACED") {
+  await prisma.order.create({
+    data: {
+      orderNumber: `QA-AB-${Date.now()}-${seq++}`,
+      customerId,
+      status,
+      itemCount: 1,
+      subtotalPaise: paise,
+      items: [],
+      placedAt: new Date(NOW.getTime() - 40 * DAY),
+    },
+  });
+}
+
 describe("getAccessBoard", () => {
   it("sorts shops into tomorrow / today / week / lapsed, latest grant wins", async () => {
     const tomorrow = await shop("QA Tomorrow", { grants: [{ expiresAt: new Date(NOW.getTime() + 1 * DAY) }] });
@@ -66,5 +81,30 @@ describe("getAccessBoard", () => {
     expect(board.counts.neverExpires).toBeGreaterThanOrEqual(1);
     // Never-expiring shops sort last.
     expect(board.active.at(-1)?.expiresAt).toBeNull();
+  });
+
+  it("win-back: past buyers whose access ran out, biggest business first — not removed, blocked or never-ordered shops", async () => {
+    const big = await shop("QA WB Big", { status: "EXPIRED", grants: [{ expiresAt: new Date(NOW.getTime() - 20 * DAY) }] });
+    await order(big.id, 500_000);
+    await order(big.id, 300_000);
+    await order(big.id, 900_000, "CANCELLED");
+    const small = await shop("QA WB Small", { status: "EXPIRED", grants: [{ expiresAt: new Date(NOW.getTime() - 60 * DAY) }] });
+    await order(small.id, 100_000);
+    const removed = await shop("QA WB Removed", { grants: [{ expiresAt: new Date(NOW.getTime() + 10 * DAY), revoked: true }] });
+    await order(removed.id, 999_000);
+    const live = await shop("QA WB Live", { grants: [{ expiresAt: new Date(NOW.getTime() + 10 * DAY) }] });
+    await order(live.id, 999_000);
+    const never = await shop("QA WB Never", { status: "EXPIRED", grants: [{ expiresAt: new Date(NOW.getTime() - 5 * DAY) }] });
+
+    const board = await getAccessBoard(NOW);
+    const ids = board.winback.map((e) => e.customerId);
+    expect(ids).toContain(big.id);
+    expect(ids).toContain(small.id);
+    for (const out of [removed.id, live.id, never.id]) expect(ids).not.toContain(out);
+    expect(ids.indexOf(big.id)).toBeLessThan(ids.indexOf(small.id));
+    const row = board.winback.find((e) => e.customerId === big.id)!;
+    expect(row.ordersTotal).toBe(2);
+    expect(row.valueTotalPaise).toBe(800_000);
+    expect(board.counts.winback).toBe(board.winback.length);
   });
 });
