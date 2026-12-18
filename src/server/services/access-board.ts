@@ -1,177 +1,426 @@
+import type { Prisma } from "@prisma/client";
+
 import { prisma } from "@/server/db";
-import { orderPayablePaise } from "@/server/services/orders";
 import {
-  LAPSED_LOOKBACK_DAYS,
-  accessSlice,
+  ACCESS_PAGE_SIZE,
+  CONTACTED_WITHIN_DAYS,
+  istDayStart,
+  viewWindow,
   type AccessBoardEntry,
   type AccessView,
+  type ContactFilter,
+  type FollowUpSummary,
 } from "@/lib/access-board";
+import { normaliseWhatsAppNumber } from "@/lib/whatsapp-link";
 
 /**
- * Data for the admin Access board (/admin/access): every shop that can see
- * prices right now, plus the shops whose access lapsed in the last week
- * without a renewal — each with its last order, so the team knows who to
- * call first. One pass: grants → customers → an orders aggregate.
+ * Shop access board — data for Admin → Shop access.
+ *
+ * SCALE: every list is ONE MongoDB aggregation that starts from AccessGrant,
+ * folds each shop's grants into a single "access end", and only then joins
+ * customers, orders and paginates — Node never loads the whole grant or order
+ * history. Per-page extras (follow-ups, renewal requests) are batched queries
+ * over the ≤ page-size ids on screen.
+ *
+ * A shop's ACCESS END is the latest expiry among its NON-revoked grants
+ * (never-expiring = far future). Grants only get `revokedAt` when the team
+ * removes access or blocks a shop (the expiry sweep leaves them alone), so a
+ * shop with no non-revoked grant left was removed on purpose and is never
+ * listed; blocked and rejected shops never are either.
  */
 
+const FAR_FUTURE = new Date("9999-12-31T00:00:00.000Z");
 const DAY_MS = 86_400_000;
 
-export interface AccessBoard {
-  /** Everyone with live access, soonest expiry first (never-expiring last). */
-  active: AccessBoardEntry[];
-  /** Per time slice, for the tabs. */
-  slices: Record<Exclude<AccessView, "active" | "winback">, AccessBoardEntry[]>;
-  /**
-   * Win-back: shops that ordered before but can't see prices now (lapsed at
-   * any time, not removed on purpose), biggest past business first.
-   */
-  winback: AccessBoardEntry[];
-  counts: Record<AccessView, number> & { neverExpires: number };
+/* ------------------------------------------------------------------ */
+/* Extended-JSON helpers (aggregateRaw speaks EJSON both ways)         */
+/* ------------------------------------------------------------------ */
+
+const ejDate = (d: Date) => ({ $date: d.toISOString() });
+
+function fromEj(value: unknown): unknown {
+  if (value && typeof value === "object") {
+    const v = value as Record<string, unknown>;
+    if ("$date" in v) {
+      const d = v.$date;
+      if (typeof d === "string") return new Date(d);
+      if (d && typeof d === "object" && "$numberLong" in (d as object)) {
+        return new Date(Number((d as { $numberLong: string }).$numberLong));
+      }
+    }
+    if ("$oid" in v) return v.$oid;
+    if ("$numberLong" in v) return Number(v.$numberLong);
+    if ("$numberInt" in v) return Number(v.$numberInt);
+    if ("$numberDouble" in v) return Number(v.$numberDouble);
+  }
+  return value;
 }
 
-export async function getAccessBoard(now: Date = new Date()): Promise<AccessBoard> {
-  const since = new Date(now.getTime() - (LAPSED_LOOKBACK_DAYS + 1) * DAY_MS);
-  const grants = await prisma.accessGrant.findMany({
-    where: {
-      revokedAt: null,
-      OR: [{ expiresAt: null }, { expiresAt: { gt: since } }],
-      customer: { status: { notIn: ["BLOCKED", "REJECTED"] } },
-    },
-    select: {
-      customerId: true,
-      expiresAt: true,
-      customer: { select: { businessName: true, contactName: true, city: true, phone: true } },
-    },
-  });
+/** Escape user text for a Mongo regex. */
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
-  // The latest grant per shop decides its state (null = never expires wins).
-  const best = new Map<string, (typeof grants)[number]>();
-  for (const g of grants) {
-    const prev = best.get(g.customerId);
-    if (!prev || (prev.expiresAt && (!g.expiresAt || g.expiresAt > prev.expiresAt))) {
-      best.set(g.customerId, g);
-    }
+/* ------------------------------------------------------------------ */
+/* Query                                                               */
+/* ------------------------------------------------------------------ */
+
+export interface AccessBoardQuery {
+  view: AccessView;
+  contact?: ContactFilter;
+  /** Free text: shop, contact name, city or phone digits. */
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface AccessBoardPage {
+  rows: AccessBoardEntry[];
+  total: number;
+  page: number;
+  pageCount: number;
+  pageSize: number;
+}
+
+/** Stages shared by the list and the counts: one row per listable shop. */
+function baseStages(): Prisma.InputJsonValue[] {
+  return [
+    {
+      $group: {
+        _id: "$customerId",
+        accessEnd: {
+          $max: {
+            $cond: [
+              { $eq: [{ $ifNull: ["$revokedAt", null] }, null] },
+              { $ifNull: ["$expiresAt", ejDate(FAR_FUTURE)] },
+              null,
+            ],
+          },
+        },
+      },
+    },
+    // No non-revoked grant left → access was removed on purpose.
+    { $match: { accessEnd: { $ne: null } } },
+    { $lookup: { from: "Customer", localField: "_id", foreignField: "_id", as: "c" } },
+    { $unwind: "$c" },
+    { $match: { "c.status": { $nin: ["BLOCKED", "REJECTED"] } } },
+  ];
+}
+
+/** `$match` on the access end for a view's expiry window. */
+function windowMatch(view: Exclude<AccessView, "due">, now: Date): Prisma.InputJsonObject {
+  const w = viewWindow(view, now);
+  const cond: Record<string, Prisma.InputJsonValue> = {};
+  if (w.from) cond.$gt = ejDate(w.from);
+  if (w.to) cond.$lte = ejDate(w.to);
+  if (!w.includeNever && !w.to) cond.$lt = ejDate(FAR_FUTURE);
+  return { accessEnd: cond };
+}
+
+/** `$match` stages for a view (window, follow-ups due, contact, search). */
+function viewMatches(q: AccessBoardQuery, now: Date): Prisma.InputJsonValue[] {
+  const stages: Prisma.InputJsonValue[] = [];
+  if (q.view === "due") {
+    stages.push({ $match: { "c.nextFollowUpAt": { $lt: ejDate(istDayStart(now, 1)) } } });
+  } else {
+    stages.push({ $match: windowMatch(q.view, now) });
   }
+  if (q.contact === "not-contacted") {
+    const since = new Date(now.getTime() - CONTACTED_WITHIN_DAYS * DAY_MS);
+    stages.push({
+      $match: { $or: [{ "c.lastFollowUpAt": null }, { "c.lastFollowUpAt": { $lt: ejDate(since) } }] },
+    });
+  }
+  const text = q.search?.trim().slice(0, 80);
+  if (text) {
+    const re = { $regex: escapeRegex(text), $options: "i" };
+    const or: Prisma.InputJsonObject[] = [{ "c.businessName": re }, { "c.contactName": re }, { "c.city": re }];
+    const digits = text.replace(/\D/g, "");
+    if (digits.length >= 4) or.push({ "c.phone": { $regex: escapeRegex(digits) } });
+    stages.push({ $match: { $or: or } });
+  }
+  return stages;
+}
 
-  const ids = [...best.keys()];
+/** Order stats per shop (non-cancelled; payable = goods + delivery). */
+function orderStatsLookup(now: Date): Prisma.InputJsonValue {
   const since30 = new Date(now.getTime() - 30 * DAY_MS);
-  const [lastOrders, recent] = ids.length
-    ? await Promise.all([
-        prisma.order.groupBy({
-          by: ["customerId"],
-          where: { customerId: { in: ids }, status: { not: "CANCELLED" } },
-          _max: { placedAt: true },
-        }),
-        prisma.order.groupBy({
-          by: ["customerId"],
-          where: { customerId: { in: ids }, status: { not: "CANCELLED" }, placedAt: { gte: since30 } },
-          _count: { _all: true },
-        }),
-      ])
-    : [[], []];
-  const lastBy = new Map(lastOrders.map((o) => [o.customerId, o._max.placedAt]));
-  const recentBy = new Map(recent.map((o) => [o.customerId, o._count._all]));
-
-  const active: AccessBoardEntry[] = [];
-  const slices: AccessBoard["slices"] = { today: [], tomorrow: [], week: [], lapsed: [] };
-
-  for (const [customerId, g] of best) {
-    const entry: AccessBoardEntry = {
-      customerId,
-      businessName: g.customer.businessName,
-      contactName: g.customer.contactName,
-      city: g.customer.city,
-      phone: g.customer.phone,
-      expiresAt: g.expiresAt ? g.expiresAt.toISOString() : null,
-      lastOrderAt: lastBy.get(customerId)?.toISOString() ?? null,
-      orders30: recentBy.get(customerId) ?? 0,
-    };
-    const live = !g.expiresAt || g.expiresAt.getTime() > now.getTime();
-    if (live) active.push(entry);
-    const slice = accessSlice(g.expiresAt, now);
-    if (slice) slices[slice].push(entry);
-  }
-
-  const byExpiry = (a: AccessBoardEntry, b: AccessBoardEntry) =>
-    (a.expiresAt ?? "9999").localeCompare(b.expiresAt ?? "9999") || a.businessName.localeCompare(b.businessName);
-  active.sort(byExpiry);
-  slices.today.sort(byExpiry);
-  slices.tomorrow.sort(byExpiry);
-  slices.week.sort(byExpiry);
-  slices.lapsed.sort((a, b) => byExpiry(b, a));
-
-  const winback = await winbackEntries(new Set(active.map((e) => e.customerId)), now);
-
-  const neverExpires = active.filter((e) => !e.expiresAt).length;
   return {
-    active,
-    slices,
-    winback,
-    counts: {
-      winback: winback.length,
-      active: active.length,
-      neverExpires,
-      today: slices.today.length,
-      tomorrow: slices.tomorrow.length,
-      week: slices.week.length,
-      lapsed: slices.lapsed.length,
+    $lookup: {
+      from: "Order",
+      localField: "_id",
+      foreignField: "customerId",
+      pipeline: [
+        { $match: { status: { $ne: "CANCELLED" } } },
+        {
+          $group: {
+            _id: null,
+            n: { $sum: 1 },
+            value: {
+              $sum: {
+                $add: [
+                  { $ifNull: ["$grandTotalPaise", "$subtotalPaise"] },
+                  { $cond: [{ $gt: [{ $ifNull: ["$deliveryChargePaise", 0] }, 0] }, "$deliveryChargePaise", 0] },
+                ],
+              },
+            },
+            last: { $max: "$placedAt" },
+            recent: { $sum: { $cond: [{ $gte: ["$placedAt", ejDate(since30)] }, 1, 0] } },
+          },
+        },
+      ],
+      as: "o",
     },
   };
 }
 
-/**
- * Shops with at least one real order whose access is no longer live. Their
- * latest grant must have simply run out — a shop whose access the team
- * REMOVED (revoked) stays out, and so do blocked / rejected shops.
- */
-async function winbackEntries(liveIds: ReadonlySet<string>, now: Date): Promise<AccessBoardEntry[]> {
-  const orders = await prisma.order.findMany({
-    where: { status: { not: "CANCELLED" } },
-    select: { customerId: true, placedAt: true, subtotalPaise: true, grandTotalPaise: true, deliveryChargePaise: true },
-  });
-  const since30 = now.getTime() - 30 * DAY_MS;
-  const stats = new Map<string, { count: number; value: number; last: Date; recent: number }>();
-  for (const o of orders) {
-    if (liveIds.has(o.customerId)) continue;
-    const s = stats.get(o.customerId) ?? { count: 0, value: 0, last: o.placedAt, recent: 0 };
-    s.count += 1;
-    s.value += orderPayablePaise(o);
-    if (o.placedAt > s.last) s.last = o.placedAt;
-    if (o.placedAt.getTime() >= since30) s.recent += 1;
-    stats.set(o.customerId, s);
+function sortFor(view: AccessView): Record<string, 1 | -1> {
+  switch (view) {
+    case "winback":
+      return { "o.value": -1, "c.businessName": 1 };
+    case "lapsed":
+      return { accessEnd: -1, "c.businessName": 1 };
+    case "due":
+      return { "c.nextFollowUpAt": 1, "c.businessName": 1 };
+    default:
+      return { accessEnd: 1, "c.businessName": 1 };
   }
-  if (stats.size === 0) return [];
+}
 
-  const customers = await prisma.customer.findMany({
-    where: { id: { in: [...stats.keys()] }, status: { notIn: ["BLOCKED", "REJECTED"] } },
-    select: {
-      id: true,
-      businessName: true,
-      contactName: true,
-      city: true,
-      phone: true,
-      accessGrants: { select: { approvedAt: true, expiresAt: true, revokedAt: true } },
-    },
-  });
+interface RawRow {
+  _id: unknown;
+  accessEnd: unknown;
+  c: Record<string, unknown>;
+  o: { n: unknown; value: unknown; last: unknown; recent: unknown }[];
+}
 
-  const out: AccessBoardEntry[] = [];
-  for (const c of customers) {
-    const latest = [...c.accessGrants].sort((a, b) => b.approvedAt.getTime() - a.approvedAt.getTime())[0];
-    if (!latest || latest.revokedAt) continue; // never had access, or removed on purpose
-    if (!latest.expiresAt || latest.expiresAt.getTime() > now.getTime()) continue; // still live
-    const s = stats.get(c.id)!;
-    out.push({
-      customerId: c.id,
-      businessName: c.businessName,
-      contactName: c.contactName,
-      city: c.city,
-      phone: c.phone,
-      expiresAt: latest.expiresAt.toISOString(),
-      lastOrderAt: s.last.toISOString(),
-      orders30: s.recent,
-      ordersTotal: s.count,
-      valueTotalPaise: s.value,
+/** One page of a view, plus the total for the pager. */
+export async function getAccessBoardPage(q: AccessBoardQuery, now: Date = new Date()): Promise<AccessBoardPage> {
+  const pageSize = Math.min(Math.max(q.pageSize ?? ACCESS_PAGE_SIZE, 1), 1000);
+  const page = Math.max(1, Math.trunc(q.page ?? 1));
+  const winback = q.view === "winback";
+
+  // Win-back needs order stats to filter (bought before) and sort (by value)
+  // BEFORE paginating; every other view joins orders for the page only.
+  const pre: Prisma.InputJsonValue[] = winback
+    ? [orderStatsLookup(now), { $match: { "o.0": { $exists: true } } }]
+    : [];
+  const pageStages: Prisma.InputJsonValue[] = [
+    { $sort: sortFor(q.view) },
+    { $skip: (page - 1) * pageSize },
+    { $limit: pageSize },
+    ...(winback ? [] : [orderStatsLookup(now)]),
+  ];
+
+  const raw = (await prisma.accessGrant.aggregateRaw({
+    pipeline: [
+      ...baseStages(),
+      ...viewMatches(q, now),
+      ...pre,
+      { $facet: { rows: pageStages, total: [{ $count: "n" }] } },
+    ] as Prisma.InputJsonValue[],
+  })) as unknown as { rows: RawRow[]; total: { n: unknown }[] }[];
+
+  const facet = raw[0] ?? { rows: [], total: [] };
+  const total = Number(fromEj(facet.total[0]?.n) ?? 0);
+  const rows = await decorate(facet.rows);
+  return { rows, total, page, pageSize, pageCount: Math.max(1, Math.ceil(total / pageSize)) };
+}
+
+/** Tab counts: one aggregation, one `$facet` branch per view. */
+export async function getAccessBoardCounts(now: Date = new Date()): Promise<Record<AccessView, number> & { neverExpires: number }> {
+  const count = (view: AccessView): Prisma.InputJsonValue[] => [
+    ...viewMatches({ view }, now),
+    ...(view === "winback"
+      ? [
+          {
+            $lookup: {
+              from: "Order",
+              localField: "_id",
+              foreignField: "customerId",
+              pipeline: [{ $match: { status: { $ne: "CANCELLED" } } }, { $limit: 1 }, { $project: { _id: 1 } }],
+              as: "o",
+            },
+          },
+          { $match: { "o.0": { $exists: true } } },
+        ]
+      : []),
+    { $count: "n" },
+  ];
+  const raw = (await prisma.accessGrant.aggregateRaw({
+    pipeline: [
+      ...baseStages(),
+      {
+        $facet: {
+          today: count("today"),
+          tomorrow: count("tomorrow"),
+          week: count("week"),
+          due: count("due"),
+          winback: count("winback"),
+          lapsed: count("lapsed"),
+          active: count("active"),
+          neverExpires: [{ $match: { accessEnd: { $gte: ejDate(FAR_FUTURE) } } }, { $count: "n" }],
+        },
+      },
+    ] as Prisma.InputJsonValue[],
+  })) as unknown as Record<string, { n: unknown }[]>[];
+  const f = raw[0] ?? {};
+  const n = (k: string) => Number(fromEj(f[k]?.[0]?.n) ?? 0);
+  return {
+    today: n("today"),
+    tomorrow: n("tomorrow"),
+    week: n("week"),
+    due: n("due"),
+    winback: n("winback"),
+    lapsed: n("lapsed"),
+    active: n("active"),
+    neverExpires: n("neverExpires"),
+  };
+}
+
+/** Turn raw rows into entries, with follow-ups and renewal requests (batched). */
+async function decorate(raw: RawRow[]): Promise<AccessBoardEntry[]> {
+  if (raw.length === 0) return [];
+  const ids = raw.map((r) => String(fromEj(r._id)));
+  const [followUps, followUpCounts, requests] = await Promise.all([
+    // Latest per shop: newest first, first hit wins. Bounded by page size × a
+    // small factor, so a chatty history can never blow up the page.
+    prisma.customerFollowUp.findMany({
+      where: { customerId: { in: ids } },
+      orderBy: { createdAt: "desc" },
+      take: ids.length * 5,
+      select: { customerId: true, channel: true, outcome: true, adminName: true, note: true, nextAt: true, createdAt: true },
+    }),
+    prisma.customerFollowUp.groupBy({ by: ["customerId"], where: { customerId: { in: ids } }, _count: { _all: true } }),
+    prisma.accessRequest.findMany({
+      where: { customerId: { in: ids }, status: { in: ["PENDING", "SNOOZED"] } },
+      select: { customerId: true },
+    }),
+  ]);
+  const latest = new Map<string, FollowUpSummary>();
+  for (const f of followUps) {
+    if (latest.has(f.customerId)) continue;
+    latest.set(f.customerId, {
+      channel: f.channel,
+      outcome: f.outcome,
+      adminName: f.adminName,
+      note: f.note,
+      at: f.createdAt.toISOString(),
+      nextAt: f.nextAt?.toISOString() ?? null,
     });
   }
-  return out.sort((a, b) => (b.valueTotalPaise ?? 0) - (a.valueTotalPaise ?? 0) || a.businessName.localeCompare(b.businessName));
+  const countBy = new Map(followUpCounts.map((c) => [c.customerId, c._count._all]));
+  const requested = new Set(requests.map((r) => r.customerId));
+
+  return raw.map((r): AccessBoardEntry => {
+    const id = String(fromEj(r._id));
+    const c = r.c;
+    const end = fromEj(r.accessEnd) as Date | null;
+    const stats = r.o[0];
+    const last = stats ? (fromEj(stats.last) as Date | null) : null;
+    const phoneRaw = typeof c.phone === "string" ? c.phone : "";
+    const phone = normaliseWhatsAppNumber(phoneRaw).length >= 10 ? phoneRaw : null;
+    const next = fromEj(c.nextFollowUpAt) as Date | null | undefined;
+    return {
+      customerId: id,
+      businessName: String(c.businessName ?? ""),
+      contactName: String(c.contactName ?? ""),
+      city: typeof c.city === "string" && c.city.trim() ? c.city : null,
+      phone,
+      expiresAt: end && end.getTime() < FAR_FUTURE.getTime() ? end.toISOString() : null,
+      ordersTotal: stats ? Number(fromEj(stats.n)) : 0,
+      orders30: stats ? Number(fromEj(stats.recent)) : 0,
+      valueTotalPaise: stats ? Number(fromEj(stats.value)) : 0,
+      lastOrderAt: last ? last.toISOString() : null,
+      renewalRequested: requested.has(id),
+      lastFollowUp: latest.get(id) ?? null,
+      followUpCount: countBy.get(id) ?? 0,
+      nextFollowUpAt: next instanceof Date ? next.toISOString() : null,
+    };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Follow-ups                                                          */
+/* ------------------------------------------------------------------ */
+
+export interface LogFollowUpInput {
+  customerId: string;
+  channel: "WHATSAPP" | "CALL" | "NOTE";
+  outcome: "MESSAGED" | "NO_ANSWER" | "WILL_ORDER" | "CALL_BACK" | "NOT_INTERESTED" | "OTHER";
+  note?: string | null;
+  nextAt?: Date | null;
+}
+
+export class FollowUpError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "FollowUpError";
+  }
+}
+
+/**
+ * Record one contact with a shop and roll the shop's follow-up state forward:
+ * `lastFollowUpAt` = now; `nextFollowUpAt` = the planned next contact, or
+ * cleared once the team logs an outcome without one (a WhatsApp reminder
+ * keeps an existing plan — sending a message doesn't answer a call-back).
+ */
+export async function logFollowUp(
+  admin: { adminId: string; name: string },
+  input: LogFollowUpInput,
+  now: Date = new Date(),
+): Promise<FollowUpSummary> {
+  const customer = await prisma.customer.findUnique({ where: { id: input.customerId }, select: { id: true } });
+  if (!customer) throw new FollowUpError("That shop no longer exists.");
+
+  const note = input.note?.trim() ? input.note.trim().slice(0, 500) : null;
+  const nextAt = input.nextAt ?? null;
+  const [row] = await prisma.$transaction([
+    prisma.customerFollowUp.create({
+      data: {
+        customerId: input.customerId,
+        adminId: admin.adminId,
+        adminName: admin.name.trim() || "Admin",
+        channel: input.channel,
+        outcome: input.outcome,
+        note,
+        nextAt,
+        createdAt: now,
+      },
+    }),
+    prisma.customer.update({
+      where: { id: input.customerId },
+      data: {
+        lastFollowUpAt: now,
+        ...(input.channel === "WHATSAPP" && !nextAt ? {} : { nextFollowUpAt: nextAt }),
+      },
+      select: { id: true },
+    }),
+  ]);
+  return {
+    channel: row.channel,
+    outcome: row.outcome,
+    adminName: row.adminName,
+    note: row.note,
+    at: row.createdAt.toISOString(),
+    nextAt: row.nextAt?.toISOString() ?? null,
+  };
+}
+
+/** A shop's follow-up history, newest first. */
+export async function listFollowUps(customerId: string, take = 20): Promise<FollowUpSummary[]> {
+  const rows = await prisma.customerFollowUp.findMany({
+    where: { customerId },
+    orderBy: { createdAt: "desc" },
+    take,
+    select: { channel: true, outcome: true, adminName: true, note: true, nextAt: true, createdAt: true },
+  });
+  return rows.map((f) => ({
+    channel: f.channel,
+    outcome: f.outcome,
+    adminName: f.adminName,
+    note: f.note,
+    at: f.createdAt.toISOString(),
+    nextAt: f.nextAt?.toISOString() ?? null,
+  }));
 }

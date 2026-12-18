@@ -1,110 +1,208 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/server/db";
-import { hashPassword } from "@/server/auth/password";
 
-import { getAccessBoard } from "./access-board";
+import { getAccessBoardCounts, getAccessBoardPage, logFollowUp } from "./access-board";
 
 /**
- * The Access board against the local MongoDB: who lands in which list, the
- * latest grant wins, revoked/blocked shops stay out, and last order shows.
+ * The Shop access board against the local MongoDB. Every shop here carries a
+ * unique TAG in its name and the tests search by it, so the real dev data in
+ * the DB never shifts the expectations.
  */
 
 const NOW = new Date("2026-12-18T08:30:00.000Z"); // 14:00 IST
 const DAY = 86_400_000;
+const TAG = `QAB${Date.now().toString(36)}`;
 const made: string[] = [];
+const ADMIN = { adminId: "6a0000000000000000000001", name: "Raj" };
+let seq = 0;
 
-async function shop(name: string, opts: { status?: "APPROVED" | "EXPIRED" | "BLOCKED"; grants: { expiresAt: Date | null; revoked?: boolean }[] }) {
+type Status = "APPROVED" | "EXPIRED" | "BLOCKED" | "REJECTED";
+
+async function shop(
+  name: string,
+  opts: { status?: Status; phone?: string; grants: { endsInDays: number | null; revoked?: boolean }[] },
+) {
   const c = await prisma.customer.create({
     data: {
-      businessName: `${name} ${Date.now().toString(36)}`,
-      contactName: "QA",
-      phone: `+919${String((Date.now() + Math.floor(Math.random() * 1e6)) % 1e9).padStart(9, "0")}`,
-      passwordHash: await hashPassword("password1234"),
+      businessName: `${name} ${TAG}`,
+      contactName: `${name} owner`,
+      city: "Testpur",
+      phone: opts.phone ?? `+919${String(700000000 + seq++).padStart(9, "0")}`,
+      passwordHash: "x",
       status: opts.status ?? "APPROVED",
     },
-    select: { id: true, businessName: true },
+    select: { id: true },
   });
   made.push(c.id);
   for (const g of opts.grants) {
     await prisma.accessGrant.create({
-      data: { customerId: c.id, grantedBy: "test", expiresAt: g.expiresAt, revokedAt: g.revoked ? NOW : null },
+      data: {
+        customerId: c.id,
+        grantedBy: "test",
+        expiresAt: g.endsInDays === null ? null : new Date(NOW.getTime() + g.endsInDays * DAY),
+        revokedAt: g.revoked ? new Date(NOW.getTime() - DAY) : null,
+      },
     });
   }
-  return c;
+  return c.id;
 }
 
-afterAll(async () => {
-  await prisma.order.deleteMany({ where: { customerId: { in: made } } });
-  await prisma.accessGrant.deleteMany({ where: { customerId: { in: made } } });
-  await prisma.customer.deleteMany({ where: { id: { in: made } } });
-});
-
-let seq = 0;
-async function order(customerId: string, paise: number, status: "PLACED" | "CANCELLED" = "PLACED") {
+async function order(customerId: string, paise: number, status: "PLACED" | "CANCELLED" = "PLACED", daysAgo = 40) {
   await prisma.order.create({
     data: {
-      orderNumber: `QA-AB-${Date.now()}-${seq++}`,
+      orderNumber: `QA-AB-${TAG}-${seq++}`,
       customerId,
       status,
       itemCount: 1,
       subtotalPaise: paise,
       items: [],
-      placedAt: new Date(NOW.getTime() - 40 * DAY),
+      placedAt: new Date(NOW.getTime() - daysAgo * DAY),
     },
   });
 }
 
-describe("getAccessBoard", () => {
-  it("sorts shops into tomorrow / today / week / lapsed, latest grant wins", async () => {
-    const tomorrow = await shop("QA Tomorrow", { grants: [{ expiresAt: new Date(NOW.getTime() + 1 * DAY) }] });
-    const renewed = await shop("QA Renewed", {
-      grants: [{ expiresAt: new Date(NOW.getTime() + 1 * DAY) }, { expiresAt: new Date(NOW.getTime() + 30 * DAY) }],
-    });
-    const lapsed = await shop("QA Lapsed", { status: "EXPIRED", grants: [{ expiresAt: new Date(NOW.getTime() - 3 * DAY) }] });
-    const revoked = await shop("QA Revoked", { grants: [{ expiresAt: new Date(NOW.getTime() + 1 * DAY), revoked: true }] });
-    const blocked = await shop("QA Blocked", { status: "BLOCKED", grants: [{ expiresAt: new Date(NOW.getTime() + 1 * DAY) }] });
-    const forever = await shop("QA Forever", { grants: [{ expiresAt: null }] });
+const ids = (rows: { customerId: string }[]) => rows.map((r) => r.customerId);
+const page = (view: Parameters<typeof getAccessBoardPage>[0]["view"], extra: Record<string, unknown> = {}) =>
+  getAccessBoardPage({ view, search: TAG, ...extra }, NOW);
 
-    const board = await getAccessBoard(NOW);
-    const ids = (list: { customerId: string }[]) => list.map((e) => e.customerId);
+const S: Record<string, string> = {};
 
-    expect(ids(board.slices.tomorrow)).toContain(tomorrow.id);
-    expect(ids(board.slices.tomorrow)).not.toContain(renewed.id);
-    expect(ids(board.active)).toEqual(expect.arrayContaining([tomorrow.id, renewed.id, forever.id]));
-    expect(ids(board.slices.lapsed)).toContain(lapsed.id);
-    expect(ids(board.active)).not.toContain(lapsed.id);
-    for (const out of [revoked.id, blocked.id]) {
-      expect(ids(board.active)).not.toContain(out);
-      expect(ids(board.slices.tomorrow)).not.toContain(out);
-    }
-    expect(board.counts.neverExpires).toBeGreaterThanOrEqual(1);
-    // Never-expiring shops sort last.
-    expect(board.active.at(-1)?.expiresAt).toBeNull();
+beforeAll(async () => {
+  S.today = await shop("Today", { grants: [{ endsInDays: 0.3 }] }); // 21:12 IST today
+  S.tomorrow = await shop("Tomorrow", { grants: [{ endsInDays: 1 }] });
+  S.renewed = await shop("Renewed", { grants: [{ endsInDays: 1 }, { endsInDays: 30 }] });
+  S.week = await shop("Week", { grants: [{ endsInDays: 4 }] });
+  S.forever = await shop("Forever", { grants: [{ endsInDays: null }] });
+  S.lapsed = await shop("Lapsed", { status: "EXPIRED", grants: [{ endsInDays: -3 }] });
+  S.lapsedBuyer = await shop("LapsedBuyer", { status: "EXPIRED", grants: [{ endsInDays: -2 }] });
+  S.oldBuyer = await shop("OldBuyer", { status: "EXPIRED", grants: [{ endsInDays: -60 }] });
+  S.removed = await shop("Removed", { status: "EXPIRED", grants: [{ endsInDays: 10, revoked: true }] });
+  S.blocked = await shop("Blocked", { status: "BLOCKED", grants: [{ endsInDays: 1 }] });
+  S.noPhone = await shop("NoPhone", { phone: "12", grants: [{ endsInDays: 1 }] });
+
+  await order(S.lapsedBuyer, 300_000);
+  await order(S.lapsedBuyer, 900_000, "CANCELLED");
+  await order(S.oldBuyer, 500_000);
+  await order(S.oldBuyer, 600_000);
+  await order(S.removed, 999_000);
+  await order(S.tomorrow, 100_000, "PLACED", 5);
+});
+
+afterAll(async () => {
+  await prisma.customerFollowUp.deleteMany({ where: { customerId: { in: made } } });
+  await prisma.accessRequest.deleteMany({ where: { customerId: { in: made } } });
+  await prisma.order.deleteMany({ where: { customerId: { in: made } } });
+  await prisma.accessGrant.deleteMany({ where: { customerId: { in: made } } });
+  await prisma.customer.deleteMany({ where: { id: { in: made } } });
+});
+
+describe("getAccessBoardPage — who lands where", () => {
+  it("today / tomorrow / this week by IST calendar day; a renewal moves a shop out", async () => {
+    expect(ids((await page("today")).rows)).toEqual([S.today]);
+    const tomorrow = ids((await page("tomorrow")).rows);
+    expect(tomorrow).toEqual(expect.arrayContaining([S.tomorrow, S.noPhone]));
+    expect(tomorrow).not.toContain(S.renewed);
+    expect(ids((await page("week")).rows)).toEqual([S.week]);
   });
 
-  it("win-back: past buyers whose access ran out, biggest business first — not removed, blocked or never-ordered shops", async () => {
-    const big = await shop("QA WB Big", { status: "EXPIRED", grants: [{ expiresAt: new Date(NOW.getTime() - 20 * DAY) }] });
-    await order(big.id, 500_000);
-    await order(big.id, 300_000);
-    await order(big.id, 900_000, "CANCELLED");
-    const small = await shop("QA WB Small", { status: "EXPIRED", grants: [{ expiresAt: new Date(NOW.getTime() - 60 * DAY) }] });
-    await order(small.id, 100_000);
-    const removed = await shop("QA WB Removed", { grants: [{ expiresAt: new Date(NOW.getTime() + 10 * DAY), revoked: true }] });
-    await order(removed.id, 999_000);
-    const live = await shop("QA WB Live", { grants: [{ expiresAt: new Date(NOW.getTime() + 10 * DAY) }] });
-    await order(live.id, 999_000);
-    const never = await shop("QA WB Never", { status: "EXPIRED", grants: [{ expiresAt: new Date(NOW.getTime() - 5 * DAY) }] });
+  it("removed-on-purpose and blocked shops are never listed", async () => {
+    for (const v of ["today", "tomorrow", "week", "lapsed", "winback", "active"] as const) {
+      const got = ids((await page(v)).rows);
+      expect(got).not.toContain(S.removed);
+      expect(got).not.toContain(S.blocked);
+    }
+  });
 
-    const board = await getAccessBoard(NOW);
-    const ids = board.winback.map((e) => e.customerId);
-    expect(ids).toContain(big.id);
-    expect(ids).toContain(small.id);
-    for (const out of [removed.id, live.id, never.id]) expect(ids).not.toContain(out);
-    expect(ids.indexOf(big.id)).toBeLessThan(ids.indexOf(small.id));
-    const row = board.winback.find((e) => e.customerId === big.id)!;
-    expect(row.ordersTotal).toBe(2);
-    expect(row.valueTotalPaise).toBe(800_000);
-    expect(board.counts.winback).toBe(board.winback.length);
+  it("active = everyone who can see prices, soonest end first, never-expiring last", async () => {
+    const rows = (await page("active")).rows;
+    expect(ids(rows)).toEqual(expect.arrayContaining([S.today, S.tomorrow, S.renewed, S.week, S.forever]));
+    expect(ids(rows)).not.toContain(S.lapsed);
+    expect(rows[0].customerId).toBe(S.today);
+    expect(rows.at(-1)).toMatchObject({ customerId: S.forever, expiresAt: null });
+  });
+
+  it("recently lapsed vs win back: win back needs a real order and sorts by past value", async () => {
+    const lapsed = ids((await page("lapsed")).rows);
+    expect(lapsed).toEqual(expect.arrayContaining([S.lapsed, S.lapsedBuyer]));
+    expect(lapsed).not.toContain(S.oldBuyer); // ended 60 days ago
+
+    const winback = (await page("winback")).rows;
+    expect(ids(winback)).toEqual([S.oldBuyer, S.lapsedBuyer]); // ₹11k before ₹3k; never-ordered shop out
+    expect(winback[0]).toMatchObject({ ordersTotal: 2, valueTotalPaise: 1_100_000 });
+    expect(winback[1]).toMatchObject({ ordersTotal: 1, valueTotalPaise: 300_000 }); // cancelled order ignored
+  });
+
+  it("rows carry order stats, a usable phone or null, and the end date", async () => {
+    const rows = (await page("tomorrow")).rows;
+    const t = rows.find((r) => r.customerId === S.tomorrow)!;
+    expect(t).toMatchObject({ ordersTotal: 1, orders30: 1, valueTotalPaise: 100_000 });
+    expect(t.phone).not.toBeNull();
+    expect(rows.find((r) => r.customerId === S.noPhone)!.phone).toBeNull();
+  });
+
+  it("search by phone digits, and pages", async () => {
+    const one = await getAccessBoardPage({ view: "active", search: TAG, page: 2, pageSize: 2 }, NOW);
+    expect(one.rows).toHaveLength(2);
+    expect(one.total).toBeGreaterThanOrEqual(5);
+    expect(one.pageCount).toBe(Math.ceil(one.total / 2));
+    const phone = (await prisma.customer.findUnique({ where: { id: S.week }, select: { phone: true } }))!.phone;
+    const byPhone = await getAccessBoardPage({ view: "week", search: phone.slice(-7) }, NOW);
+    expect(ids(byPhone.rows)).toContain(S.week);
+  });
+
+  it("flags a waiting renewal request", async () => {
+    await prisma.accessRequest.create({ data: { customerId: S.lapsed, status: "SNOOZED" } });
+    const row = (await page("lapsed")).rows.find((r) => r.customerId === S.lapsed)!;
+    expect(row.renewalRequested).toBe(true);
+  });
+});
+
+describe("follow-ups", () => {
+  it("a call with a call-back date shows on the row and in 'due' on that day", async () => {
+    await logFollowUp(ADMIN, { customerId: S.week, channel: "CALL", outcome: "CALL_BACK", note: "After Monday", nextAt: new Date(NOW.getTime() + 2 * DAY) }, NOW);
+    let row = (await page("week")).rows.find((r) => r.customerId === S.week)!;
+    expect(row.lastFollowUp).toMatchObject({ channel: "CALL", outcome: "CALL_BACK", adminName: "Raj", note: "After Monday" });
+    expect(row.followUpCount).toBe(1);
+    expect(ids((await page("due")).rows)).not.toContain(S.week); // not due yet
+
+    const later = new Date(NOW.getTime() + 2 * DAY + 3_600_000);
+    expect(ids((await getAccessBoardPage({ view: "due", search: TAG }, later)).rows)).toContain(S.week);
+
+    // A WhatsApp reminder doesn't cancel the planned call-back…
+    await logFollowUp(ADMIN, { customerId: S.week, channel: "WHATSAPP", outcome: "MESSAGED" }, NOW);
+    row = (await page("week")).rows.find((r) => r.customerId === S.week)!;
+    expect(row.lastFollowUp?.channel).toBe("WHATSAPP");
+    expect(row.nextFollowUpAt).not.toBeNull();
+    expect(row.followUpCount).toBe(2);
+
+    // …a call that settles it does.
+    await logFollowUp(ADMIN, { customerId: S.week, channel: "CALL", outcome: "WILL_ORDER" }, NOW);
+    row = (await page("week")).rows.find((r) => r.customerId === S.week)!;
+    expect(row.nextFollowUpAt).toBeNull();
+    expect(ids((await getAccessBoardPage({ view: "due", search: TAG }, later)).rows)).not.toContain(S.week);
+  });
+
+  it("'Not contacted' hides shops the team reached in the last 7 days", async () => {
+    await logFollowUp(ADMIN, { customerId: S.tomorrow, channel: "WHATSAPP", outcome: "MESSAGED" }, NOW);
+    const notContacted = ids((await page("tomorrow", { contact: "not-contacted" })).rows);
+    expect(notContacted).not.toContain(S.tomorrow);
+    expect(notContacted).toContain(S.noPhone);
+    // Eight days later the shop counts as not contacted again.
+    const later = new Date(NOW.getTime() + 8 * DAY);
+    const again = await getAccessBoardPage({ view: "active", search: TAG, contact: "not-contacted" }, later);
+    expect(ids(again.rows)).not.toContain(S.tomorrow); // its access has ended by then…
+    expect(ids((await getAccessBoardPage({ view: "lapsed", search: TAG, contact: "not-contacted" }, later)).rows)).toContain(S.tomorrow);
+  });
+});
+
+describe("getAccessBoardCounts", () => {
+  it("each tab count equals that list's total", async () => {
+    const counts = await getAccessBoardCounts(NOW);
+    for (const v of ["today", "tomorrow", "week", "due", "winback", "lapsed", "active"] as const) {
+      const all = await getAccessBoardPage({ view: v, pageSize: 1 }, NOW);
+      expect(counts[v]).toBe(all.total);
+    }
+    expect(counts.neverExpires).toBeGreaterThanOrEqual(1);
   });
 });

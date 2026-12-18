@@ -230,8 +230,52 @@ model Customer {
   lastLoginAt  DateTime?
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
+  // Team follow-ups (calls / WhatsApp reminders) — full history in
+  // CustomerFollowUp; the two dates below are its latest state, kept on the
+  // customer so lists can filter and sort on them without a join.
+  followUps      CustomerFollowUp[]
+  lastFollowUpAt DateTime?
+  nextFollowUpAt DateTime?
 
   @@index([status])
+  @@index([nextFollowUpAt])
+}
+
+enum FollowUpChannel {
+  WHATSAPP
+  CALL
+  NOTE
+}
+
+enum FollowUpOutcome {
+  // WhatsApp reminder opened from the admin (we can't see if it was read).
+  MESSAGED
+  NO_ANSWER
+  WILL_ORDER
+  CALL_BACK
+  NOT_INTERESTED
+  OTHER
+}
+
+// One contact the team made with a shop about its price access (ending soon,
+// lapsed, win-back). Written by staff from Admin → Shop access.
+model CustomerFollowUp {
+  id         String          @id @default(auto()) @map("_id") @db.ObjectId
+  customerId String          @db.ObjectId
+  customer   Customer        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  adminId    String          @db.ObjectId
+  // Name at the time of the contact, so the history reads right even if the
+  // staff account is later renamed or removed.
+  adminName  String
+  channel    FollowUpChannel
+  outcome    FollowUpOutcome
+  note       String?
+  // When to contact the shop again (call back / no answer).
+  nextAt     DateTime?
+  createdAt  DateTime        @default(now())
+
+  @@index([customerId, createdAt])
+  @@index([createdAt])
 }
 
 // ── Google sign-in (storefront) ────────────────────────────────────────────

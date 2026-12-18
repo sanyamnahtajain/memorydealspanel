@@ -5,8 +5,8 @@ import { assertPermission } from "@/server/auth/require-permission";
 import { PERMISSIONS } from "@/lib/permissions";
 import { AdminShell } from "@/components/shell/AdminShell";
 import { PageHeader, StatCard } from "@/components/common";
-import { getAccessBoard } from "@/server/services/access-board";
-import { ACCESS_VIEWS, type AccessView } from "@/lib/access-board";
+import { getAccessBoardCounts, getAccessBoardPage } from "@/server/services/access-board";
+import { ACCESS_PAGE_SIZE, parseAccessView, parseContactFilter } from "@/lib/access-board";
 import { AccessBoardView } from "@/components/admin/access/AccessBoardView";
 
 export const metadata: Metadata = {
@@ -17,57 +17,61 @@ export const metadata: Metadata = {
 // Always live: the lists are "as of right now".
 export const dynamic = "force-dynamic";
 
-function parseView(v: string | undefined): AccessView {
-  return (ACCESS_VIEWS as readonly string[]).includes(v ?? "") ? (v as AccessView) : "tomorrow";
-}
-
 /**
- * Access board — the owner's daily list: who can see prices, whose access
- * ends today / tomorrow / this week, who lapsed without renewing; one tap to
- * WhatsApp each shop a reminder, one tap to copy the list for the team.
+ * Shop access — the team's daily follow-up board: who can see prices, whose
+ * access ends today / tomorrow / this week, follow-ups due, past buyers to
+ * win back, shops that lapsed — with WhatsApp reminders and call logging.
  */
 export default async function AdminAccessPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string }>;
+  searchParams: Promise<{ view?: string; contact?: string; q?: string; page?: string }>;
 }) {
   const viewer = await requireAdminPage();
   await assertPermission(viewer, PERMISSIONS.CUSTOMERS_VIEW);
 
-  const { view: raw } = await searchParams;
-  const view = parseView(raw);
+  const sp = await searchParams;
+  const view = parseAccessView(sp.view);
+  const contact = parseContactFilter(sp.contact);
+  const search = (sp.q ?? "").trim().slice(0, 80);
+  const pageNum = Number(sp.page ?? "1");
+  const page = Number.isFinite(pageNum) && pageNum > 0 ? Math.trunc(pageNum) : 1;
+
   const now = new Date();
-  const board = await getAccessBoard(now);
-  const entries = view === "active" ? board.active : view === "winback" ? board.winback : board.slices[view];
-  const shops = board.counts.active - board.counts.neverExpires;
+  const [list, counts] = await Promise.all([
+    getAccessBoardPage({ view, contact, search, page, pageSize: ACCESS_PAGE_SIZE }, now),
+    getAccessBoardCounts(now),
+  ]);
+  const shops = counts.active - counts.neverExpires;
 
   return (
     <AdminShell title="Shop access">
       <div className="space-y-6">
         <PageHeader
           title="Shop access"
-          description="Kaun website pe price dekh raha hai, kiska access kab khatam ho raha hai — aur ek tap mein WhatsApp reminder."
+          description="Who can see prices, whose access is ending, and who to call. WhatsApp reminders and calls are logged so the team never double-calls a shop."
         />
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <StatCard
             size="compact"
             label="Active shops"
             value={shops}
-            deltaLabel={board.counts.neverExpires ? `+${board.counts.neverExpires} never expire` : "can see prices now"}
+            deltaLabel={counts.neverExpires ? `+${counts.neverExpires} never expire` : "Can see prices now"}
           />
-          <StatCard size="compact" label="Ends tomorrow" value={board.counts.tomorrow} deltaLabel={`${board.counts.today} end today`} />
-          <StatCard size="compact" label="Ends this week" value={board.counts.week} deltaLabel="after tomorrow" />
-          <StatCard
-            size="compact"
-            label="Past buyers, access ended"
-            value={board.counts.winback}
-            deltaLabel={`${board.counts.lapsed} ended in the last 7 days`}
-          />
+          <StatCard size="compact" label="Ends tomorrow" value={counts.tomorrow} deltaLabel={`${counts.today} end today`} />
+          <StatCard size="compact" label="Follow-ups due" value={counts.due} deltaLabel="Today or overdue" />
+          <StatCard size="compact" label="Win back" value={counts.winback} deltaLabel="Past buyers, access ended" />
         </div>
         <AccessBoardView
           view={view}
-          entries={entries}
-          counts={{ ...board.counts, active: board.counts.active }}
+          contact={contact}
+          search={search}
+          rows={list.rows}
+          counts={counts}
+          page={list.page}
+          pageCount={list.pageCount}
+          total={list.total}
+          pageSize={list.pageSize}
           now={now.getTime()}
         />
       </div>

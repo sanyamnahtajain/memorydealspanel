@@ -1,56 +1,160 @@
 import { AUTO_RENEW_ON_ORDER, CONTACT } from "@/lib/constants";
-import { istDaysUntil } from "@/lib/notify/expiry-milestones";
 
 /**
- * Access board — "whose price access ends when?", the owner's daily list
- * (Raghav, Dec 2026: "roz ek list chahiye jinka access kal khatam ho raha
- * hai, aur kitne log website pe active hain — naam ke saath").
+ * Shop access board — the team's daily follow-up list: which shops can see
+ * prices, whose access ends today / tomorrow / this week, who lapsed, which
+ * past buyers to win back, and which follow-ups are due.
  *
- * Pure: buckets by IST CALENDAR day (same rule as the expiry nudges, so
- * "kal" here is the "kal" the buyer was told), and writes the two texts the
- * team needs — a ready WhatsApp message per shop, and a copyable list for
- * the team group.
+ * This module is PURE (no DB, no clock): the IST day windows each list is cut
+ * from, the WhatsApp / copy texts, and the follow-up labels. The server
+ * service turns the windows into one MongoDB aggregation, so lists stay fast
+ * however many shops and orders there are.
  */
 
-export const ACCESS_VIEWS = ["tomorrow", "today", "week", "lapsed", "winback", "active"] as const;
+/* ------------------------------------------------------------------ */
+/* Views                                                               */
+/* ------------------------------------------------------------------ */
+
+export const ACCESS_VIEWS = ["today", "tomorrow", "week", "due", "winback", "lapsed", "active"] as const;
 export type AccessView = (typeof ACCESS_VIEWS)[number];
 
-/** How far back a lapse still counts as "just lapsed" (win-back list). */
+export const DEFAULT_ACCESS_VIEW: AccessView = "tomorrow";
+
+export function parseAccessView(raw: string | undefined | null): AccessView {
+  return (ACCESS_VIEWS as readonly string[]).includes(raw ?? "") ? (raw as AccessView) : DEFAULT_ACCESS_VIEW;
+}
+
+export const VIEW_LABEL: Record<AccessView, string> = {
+  today: "Ends today",
+  tomorrow: "Ends tomorrow",
+  week: "This week",
+  due: "Follow-ups due",
+  winback: "Win back",
+  lapsed: "Recently lapsed",
+  active: "All active",
+};
+
+/** Contact filter inside a view. */
+export const CONTACT_FILTERS = ["all", "not-contacted"] as const;
+export type ContactFilter = (typeof CONTACT_FILTERS)[number];
+
+export function parseContactFilter(raw: string | undefined | null): ContactFilter {
+  return raw === "not-contacted" ? "not-contacted" : "all";
+}
+
+/** A shop counts as "contacted" when the team reached out this recently. */
+export const CONTACTED_WITHIN_DAYS = 7;
+/** "Recently lapsed" = access ended within this many IST days. */
 export const LAPSED_LOOKBACK_DAYS = 7;
 /** "This week" = ending 2..WEEK_DAYS IST days from today. */
 export const WEEK_DAYS = 7;
+/** Rows per page. */
+export const ACCESS_PAGE_SIZE = 50;
+/** Most lines a copied list will hold. */
+export const COPY_LIST_MAX = 500;
+
+/* ------------------------------------------------------------------ */
+/* IST calendar windows                                                */
+/* ------------------------------------------------------------------ */
+
+/** India Standard Time is a fixed UTC+05:30 — no DST. */
+const IST_OFFSET_MS = (5 * 60 + 30) * 60_000;
+const DAY_MS = 86_400_000;
+
+/** Midnight IST at the start of the IST day `at` falls on, plus `days`. */
+export function istDayStart(at: Date, days = 0): Date {
+  const istMidnight = Math.floor((at.getTime() + IST_OFFSET_MS) / DAY_MS) * DAY_MS;
+  return new Date(istMidnight - IST_OFFSET_MS + days * DAY_MS);
+}
+
+/**
+ * The expiry window a view is cut from, as (from, to]: a shop belongs when
+ * its access end — the latest expiry among its live grants — falls inside.
+ * `null` bounds are open; `includeNever` adds never-expiring access.
+ */
+export function viewWindow(
+  view: Exclude<AccessView, "due">,
+  now: Date,
+): { from: Date | null; to: Date | null; includeNever: boolean } {
+  switch (view) {
+    case "today":
+      return { from: now, to: istDayStart(now, 1), includeNever: false };
+    case "tomorrow":
+      return { from: istDayStart(now, 1), to: istDayStart(now, 2), includeNever: false };
+    case "week":
+      return { from: istDayStart(now, 2), to: istDayStart(now, WEEK_DAYS + 1), includeNever: false };
+    case "lapsed":
+      return { from: istDayStart(now, -LAPSED_LOOKBACK_DAYS), to: now, includeNever: false };
+    case "winback":
+      return { from: null, to: now, includeNever: false };
+    case "active":
+      return { from: now, to: null, includeNever: true };
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Rows                                                                */
+/* ------------------------------------------------------------------ */
+
+export const FOLLOW_UP_OUTCOMES = ["MESSAGED", "NO_ANSWER", "WILL_ORDER", "CALL_BACK", "NOT_INTERESTED", "OTHER"] as const;
+export type FollowUpOutcomeKey = (typeof FOLLOW_UP_OUTCOMES)[number];
+export type FollowUpChannelKey = "WHATSAPP" | "CALL" | "NOTE";
+
+export const OUTCOME_LABEL: Record<FollowUpOutcomeKey, string> = {
+  MESSAGED: "WhatsApp sent",
+  NO_ANSWER: "No answer",
+  WILL_ORDER: "Will order",
+  CALL_BACK: "Call back later",
+  NOT_INTERESTED: "Not interested",
+  OTHER: "Other",
+};
+
+/** Outcomes a staff member picks when logging a call, in the order shown. */
+export const CALL_OUTCOMES: readonly FollowUpOutcomeKey[] = ["WILL_ORDER", "CALL_BACK", "NO_ANSWER", "NOT_INTERESTED", "OTHER"];
+
+/** Outcomes that ask for a next-contact date (with a sensible default). */
+export const NEXT_DATE_DEFAULT_DAYS: Partial<Record<FollowUpOutcomeKey, number>> = {
+  CALL_BACK: 1,
+  NO_ANSWER: 1,
+};
+
+export interface FollowUpSummary {
+  channel: FollowUpChannelKey;
+  outcome: FollowUpOutcomeKey;
+  adminName: string;
+  note: string | null;
+  /** ISO. */
+  at: string;
+  /** ISO — when to contact again. */
+  nextAt: string | null;
+}
 
 export interface AccessBoardEntry {
   customerId: string;
   businessName: string;
   contactName: string;
   city: string | null;
-  phone: string;
+  /** Null when the shop has no usable phone number. */
+  phone: string | null;
   /** ISO; null = never expires. */
   expiresAt: string | null;
-  /** ISO of the last non-cancelled order, or null (never ordered). */
-  lastOrderAt: string | null;
-  /** Non-cancelled orders in the last 30 days. */
+  /** Non-cancelled orders: all time, last 30 days, total payable, last placed. */
+  ordersTotal: number;
   orders30: number;
-  /** All-time non-cancelled orders and their payable value (win-back list). */
-  ordersTotal?: number;
-  valueTotalPaise?: number;
+  valueTotalPaise: number;
+  lastOrderAt: string | null;
+  /** A renewal request is waiting (pending or parked for later). */
+  renewalRequested: boolean;
+  /** The latest follow-up, and how many there were in all. */
+  lastFollowUp: FollowUpSummary | null;
+  followUpCount: number;
+  /** ISO — the next contact the team planned, if any. */
+  nextFollowUpAt: string | null;
 }
 
-/**
- * Which list a shop belongs to today. A shop can be in "tomorrow" AND in
- * "active" — `active` is everyone who can see prices right now; the other
- * views are the time slices the team acts on.
- */
-export function accessSlice(expiresAt: Date | null, now: Date): Exclude<AccessView, "active" | "winback"> | null {
-  if (!expiresAt) return null;
-  const days = istDaysUntil(expiresAt, now);
-  if (expiresAt.getTime() <= now.getTime()) return days >= -LAPSED_LOOKBACK_DAYS ? "lapsed" : null;
-  if (days <= 0) return "today";
-  if (days === 1) return "tomorrow";
-  if (days <= WEEK_DAYS) return "week";
-  return null;
-}
+/* ------------------------------------------------------------------ */
+/* Text                                                                */
+/* ------------------------------------------------------------------ */
 
 const DATE_FMT = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
 
@@ -59,78 +163,102 @@ export function shortIstDate(at: Date): string {
   return DATE_FMT.format(at);
 }
 
-/** "kal (19 Dec)" / "aaj" / "22 Dec ko" — when the access ends, in Hinglish. */
-export function whenItEnds(expiresAt: Date, now: Date): string {
-  const days = istDaysUntil(expiresAt, now);
-  if (days <= 0) return "aaj";
-  if (days === 1) return `kal (${shortIstDate(expiresAt)})`;
-  return `${shortIstDate(expiresAt)} ko`;
+/** Whole IST calendar days from `now` to `at` (0 = same day, negative = past). */
+export function istDaysUntil(at: Date, now: Date): number {
+  return Math.round((istDayStart(at).getTime() - istDayStart(now).getTime()) / DAY_MS);
+}
+
+/** "today" / "tomorrow (19 Dec)" / "on 22 Dec". */
+export function endsPhrase(at: Date, now: Date): string {
+  const days = istDaysUntil(at, now);
+  if (days <= 0) return "today";
+  if (days === 1) return `tomorrow (${shortIstDate(at)})`;
+  return `on ${shortIstDate(at)}`;
 }
 
 /**
- * The WhatsApp message for one shop. Ending soon: "order now and your access
- * grows by 30 days" (the real auto-renew rule). Lapsed: the renew link.
+ * The WhatsApp message for one shop, in plain English: ending soon → the
+ * order-renews-access rule; ended → the renew link; never-expiring → a
+ * new-stock nudge.
  */
 export function reminderMessage(entry: Pick<AccessBoardEntry, "contactName" | "expiresAt">, now: Date): string {
-  const name = entry.contactName.trim() || "Sir";
+  const name = entry.contactName.trim() || "there";
   const site = CONTACT.website;
   if (!entry.expiresAt) {
-    return [`Namaste ${name} ji 🙏`, `The Memory Deals par naye products aa gaye hain — dekh lijiye: ${site}`].join("\n");
+    return [`Hello ${name},`, `New stock is live on The Memory Deals. Take a look: ${site}`].join("\n");
   }
   const at = new Date(entry.expiresAt);
   if (at.getTime() <= now.getTime()) {
     return [
-      `Namaste ${name} ji 🙏`,
-      `The Memory Deals par aapka price access ${shortIstDate(at)} ko khatam ho gaya.`,
-      `Dobara wholesale price dekhne ke liye yahan se renew kar lijiye: ${site}/account/renew`,
+      `Hello ${name},`,
+      `Your wholesale price access on The Memory Deals ended on ${shortIstDate(at)}.`,
+      `Renew it here to see prices and order again: ${site}/account/renew`,
     ].join("\n");
   }
   return [
-    `Namaste ${name} ji 🙏`,
-    `The Memory Deals par aapka price access ${whenItEnds(at, now)} khatam ho raha hai.`,
-    `Usse pehle ek order kar dijiye — order karte hi access ${AUTO_RENEW_ON_ORDER.EXTEND_DAYS} din aur badh jaata hai.`,
+    `Hello ${name},`,
+    `Your wholesale price access on The Memory Deals ends ${endsPhrase(at, now)}.`,
+    `Place an order before then and your access is extended by ${AUTO_RENEW_ON_ORDER.EXTEND_DAYS} days automatically.`,
     site,
   ].join("\n");
 }
 
-const VIEW_TITLE: Record<AccessView, (now: Date) => string> = {
-  today: () => "Aaj access khatam",
-  tomorrow: (now) => `Kal (${shortIstDate(new Date(now.getTime() + 86_400_000))}) access khatam`,
-  week: () => `Agle ${WEEK_DAYS} din mein access khatam`,
-  lapsed: () => `Pichhle ${LAPSED_LOOKBACK_DAYS} din mein access khatam, renew nahi hua`,
-  winback: () => "Pehle order kiya, ab access khatam — wapas laao",
-  active: () => "Website pe price dekh rahe (access live)",
-};
-
+/** Heading for a view, with the date where it helps. */
 export function viewTitle(view: AccessView, now: Date): string {
-  return VIEW_TITLE[view](now);
+  switch (view) {
+    case "today":
+      return `Access ends today (${shortIstDate(now)})`;
+    case "tomorrow":
+      return `Access ends tomorrow (${shortIstDate(istDayStart(now, 1))})`;
+    case "week":
+      return `Access ends in the next ${WEEK_DAYS} days`;
+    case "due":
+      return "Follow-ups due by today";
+    case "winback":
+      return "Past buyers whose access ended";
+    case "lapsed":
+      return `Access ended in the last ${LAPSED_LOOKBACK_DAYS} days`;
+    case "active":
+      return "Shops that can see prices now";
+  }
+}
+
+/** "₹800" / "₹46k" / "₹1.3 L" — short Indian amounts for lists. */
+export function compactRupees(paise: number): string {
+  const rupees = Math.round(paise / 100);
+  if (rupees >= 100_000) {
+    const lakh = rupees / 100_000;
+    return `₹${(rupees >= 1_000_000 ? lakh.toFixed(0) : lakh.toFixed(1)).replace(/\.0$/, "")} L`;
+  }
+  if (rupees >= 1_000) return `₹${Math.round(rupees / 1_000)}k`;
+  return `₹${rupees}`;
+}
+
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** One line of a copied list. */
+export function copyLine(view: AccessView, e: AccessBoardEntry, index: number): string {
+  const city = e.city?.trim() ? ` (${e.city.trim()})` : "";
+  const parts: string[] = [];
+  if (view === "winback") parts.push(`${compactRupees(e.valueTotalPaise)}, ${plural(e.ordersTotal, "order")}`);
+  if (e.expiresAt && view !== "today" && view !== "tomorrow") {
+    const ended = view === "winback" || view === "lapsed";
+    parts.push(`${ended ? "ended" : "ends"} ${shortIstDate(new Date(e.expiresAt))}`);
+  } else if (!e.expiresAt && view === "active") {
+    parts.push("never expires");
+  }
+  if (view === "due" && e.lastFollowUp) parts.push(OUTCOME_LABEL[e.lastFollowUp.outcome].toLowerCase());
+  return `${index + 1}. ${e.businessName.trim()}${city}${parts.length ? ` — ${parts.join(", ")}` : ""}`;
 }
 
 /** The list to paste in the team group: a title, then one numbered line per shop. */
-export function copyableList(view: AccessView, entries: readonly AccessBoardEntry[], now: Date): string {
-  const lines = entries.map((e, i) => {
-    const city = e.city?.trim() ? ` (${e.city.trim()})` : "";
-    if (view === "winback") {
-      const ended = e.expiresAt ? `, khatam ${shortIstDate(new Date(e.expiresAt))}` : "";
-      return `${i + 1}. ${e.businessName.trim()}${city} — ${compactRupees(e.valueTotalPaise ?? 0)}, ${e.ordersTotal ?? 0} ${(e.ordersTotal ?? 0) === 1 ? "order" : "orders"}${ended}`;
-    }
-    const when =
-      view === "week" || view === "active" || view === "lapsed"
-        ? e.expiresAt
-          ? ` — ${shortIstDate(new Date(e.expiresAt))}`
-          : " — kabhi khatam nahi"
-        : "";
-    return `${i + 1}. ${e.businessName.trim()}${city}${when}`;
-  });
-  return [`${viewTitle(view, now)} — ${entries.length} dukaan:`, ...lines].join("\n");
-}
-
-/** "₹1.2 L" / "₹45k" / "₹800" — short Indian amounts for lists. */
-export function compactRupees(paise: number): string {
-  const rupees = Math.round(paise / 100);
-  if (rupees >= 100_000) return `₹${(rupees / 100_000).toFixed(rupees >= 1_000_000 ? 0 : 1).replace(/\.0$/, "")} L`;
-  if (rupees >= 1_000) return `₹${Math.round(rupees / 1_000)}k`;
-  return `₹${rupees}`;
+export function copyableList(view: AccessView, entries: readonly AccessBoardEntry[], total: number, now: Date): string {
+  const head = `${viewTitle(view, now)} — ${plural(total, "shop")}:`;
+  const lines = entries.map((e, i) => copyLine(view, e, i));
+  const more = total > entries.length ? [`…and ${total - entries.length} more`] : [];
+  return [head, ...lines, ...more].join("\n");
 }
 
 /** "Last order 12 Nov" / "Never ordered". */
@@ -138,3 +266,27 @@ export function lastOrderLabel(lastOrderAt: string | null): string {
   return lastOrderAt ? `Last order ${shortIstDate(new Date(lastOrderAt))}` : "Never ordered";
 }
 
+/** "just now" / "5m ago" / "2h ago" / "yesterday" / "12 Dec". */
+export function agoLabel(atIso: string, now: Date): string {
+  const at = new Date(atIso);
+  const ms = now.getTime() - at.getTime();
+  if (ms < 60_000) return "just now";
+  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m ago`;
+  const days = istDaysUntil(now, at);
+  if (days <= 0) return `${Math.floor(ms / 3_600_000)}h ago`;
+  if (days === 1) return "yesterday";
+  return shortIstDate(at);
+}
+
+/** "Call by Raj · 2h ago · No answer · next 20 Dec". */
+export function followUpLine(f: FollowUpSummary, now: Date): string {
+  const how = f.channel === "WHATSAPP" ? "WhatsApp" : f.channel === "CALL" ? "Call" : "Note";
+  const parts = [`${how} by ${f.adminName}`, agoLabel(f.at, now)];
+  if (f.channel !== "WHATSAPP") parts.push(OUTCOME_LABEL[f.outcome]);
+  if (f.nextAt) {
+    const next = new Date(f.nextAt);
+    const days = istDaysUntil(next, now);
+    parts.push(`next ${days === 0 ? "today" : days === 1 ? "tomorrow" : shortIstDate(next)}`);
+  }
+  return parts.join(" · ");
+}
