@@ -1,4 +1,5 @@
 import {
+  CalendarClock,
   CircleUserRound,
   Clapperboard,
   Smartphone,
@@ -63,6 +64,7 @@ export const adminPrimaryNav: readonly NavItem[] = [
   { label: "Models", href: "/admin/models", icon: Smartphone },
   { label: "Requests", href: "/admin/requests", icon: Inbox },
   { label: "Customers", href: "/admin/customers", icon: Users },
+  { label: "Shop access", href: "/admin/access", icon: CalendarClock },
   { label: "Orders", href: "/admin/orders", icon: ShoppingCart },
 ] as const
 

@@ -129,7 +129,7 @@ export default async function AdminDashboardPage({
       key: "expiring",
       label: `access expiring in ${EXPIRING_WINDOW_DAYS}d`,
       value: fmt(expiringCount),
-      href: "/admin/customers",
+      href: "/admin/access?view=week",
       icon: <AlarmClock aria-hidden />,
       urgent: false,
     },
@@ -332,14 +332,14 @@ async function ExpiringSection() {
       : grant.customer.contactName,
     // Filtered on `gt: now`, so expiresAt is always present here.
     expiresAt: grant.expiresAt!.toISOString(),
-    href: `/admin/customers/${grant.customer.id}`,
+    href: `/admin/customers?q=${encodeURIComponent(grant.customer.businessName)}`,
   }));
 
   return (
     <DashboardPanel
       title={`Expiring in ${EXPIRING_WINDOW_DAYS} days`}
       description="Access grants nearing their expiry date."
-      action={{ label: "All customers", href: "/admin/customers" }}
+      action={{ label: "Shop access", href: "/admin/access?view=week" }}
     >
       <ExpiringList items={items} now={now.getTime()} />
     </DashboardPanel>
