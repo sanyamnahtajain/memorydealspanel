@@ -233,6 +233,8 @@ describe("follow-up history stays exact at any size", () => {
     expect(got.get(chatty)).toMatchObject({ count: 30, latest: { outcome: "NO_ANSWER", at: NOW.toISOString() } });
     expect(got.get(quiet)).toMatchObject({ count: 1, latest: { outcome: "WILL_ORDER", note: "Monday" } });
     expect(await latestFollowUps([])).toEqual(new Map());
+    // A malformed id never throws (Requests/Customers load this per row).
+    expect((await latestFollowUps(["not-an-id", quiet])).get(quiet)?.count).toBe(1);
   });
 });
 
@@ -266,5 +268,23 @@ describe("getEndingSoonSummary (dashboard) counts like Shop access", () => {
     const times = summary.rows.map((r) => Date.parse(r.expiresAt));
     expect([...times].sort((a, b) => a - b)).toEqual(times); // soonest first
     expect((await getEndingSoonSummary(NOW, 2)).rows).toHaveLength(Math.min(2, summary.total));
+  });
+});
+
+describe("follow-ups reach other screens and stay honest", () => {
+  it("Requests/Customers reviews carry the shop's last contact", async () => {
+    const { getAccessReviews } = await import("./access-review");
+    const id = await shop("ReviewContact", { grants: [{ endsInDays: 5 }] });
+    await logFollowUp(ADMIN, { customerId: id, channel: "CALL", outcome: "WILL_ORDER", note: "Monday" }, NOW);
+    const reviews = await getAccessReviews([id], NOW);
+    expect(reviews.get(id)?.history.lastFollowUp).toMatchObject({ outcome: "WILL_ORDER", note: "Monday", adminName: "Raj" });
+  });
+
+  it("a shop that ordered after the last contact leaves Follow-ups due", async () => {
+    const id = await shop("OrderedAfterCall", { grants: [{ endsInDays: 6 }] });
+    await logFollowUp(ADMIN, { customerId: id, channel: "CALL", outcome: "CALL_BACK", nextAt: new Date(NOW.getTime() - DAY) }, new Date(NOW.getTime() - 2 * DAY));
+    expect(ids((await page("due")).rows)).toContain(id);
+    await order(id, 50_000, "PLACED", 1); // placed yesterday, after the call
+    expect(ids((await page("due")).rows)).not.toContain(id);
   });
 });

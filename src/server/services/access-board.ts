@@ -123,7 +123,34 @@ function windowMatch(view: Exclude<AccessView, "due">, now: Date): Prisma.InputJ
 function viewMatches(q: AccessBoardQuery, now: Date): Prisma.InputJsonValue[] {
   const stages: Prisma.InputJsonValue[] = [];
   if (q.view === "due") {
-    stages.push({ $match: { "c.nextFollowUpAt": { $lt: ejDate(istDayStart(now, 1)) } } });
+    stages.push(
+      { $match: { "c.nextFollowUpAt": { $lt: ejDate(istDayStart(now, 1)) } } },
+      // A shop that placed an order after the team's last contact needs no
+      // call-back — the order answered it. (Small set: only due shops.)
+      {
+        $lookup: {
+          from: "Order",
+          let: { cid: "$_id", since: "$c.lastFollowUpAt" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    { $eq: ["$customerId", "$$cid"] },
+                    { $ne: ["$status", "CANCELLED"] },
+                    { $gt: ["$placedAt", { $ifNull: ["$$since", ejDate(new Date(0))] }] },
+                  ],
+                },
+              },
+            },
+            { $limit: 1 },
+            { $project: { _id: 1 } },
+          ],
+          as: "orderedSince",
+        },
+      },
+      { $match: { "orderedSince.0": { $exists: false } } },
+    );
   } else {
     stages.push({ $match: windowMatch(q.view, now) });
   }
@@ -296,10 +323,13 @@ export async function latestFollowUps(
   customerIds: readonly string[],
 ): Promise<Map<string, { latest: FollowUpSummary; count: number }>> {
   const out = new Map<string, { latest: FollowUpSummary; count: number }>();
-  if (customerIds.length === 0) return out;
+  // Only well-formed ObjectIds reach the raw query: a malformed id must never
+  // throw here, because Requests and Customers load this for every row.
+  const ids = [...new Set(customerIds)].filter((id) => /^[0-9a-f]{24}$/i.test(id));
+  if (ids.length === 0) return out;
   const raw = (await prisma.customerFollowUp.aggregateRaw({
     pipeline: [
-      { $match: { customerId: { $in: customerIds.map((id) => ({ $oid: id })) } } },
+      { $match: { customerId: { $in: ids.map((id) => ({ $oid: id })) } } },
       { $sort: { customerId: 1, createdAt: -1 } },
       {
         $group: {

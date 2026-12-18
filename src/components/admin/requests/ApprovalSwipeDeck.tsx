@@ -57,6 +57,7 @@ import {
 import {
   AccessReviewLine,
   AccessReviewNotice,
+  LastContactLine,
   OverrideReasonField,
   ReviewAccentBar,
   ReviewLevelPill,
@@ -882,6 +883,9 @@ function SwipeCard({
           {request.review ? (
             <AccessReviewLine review={request.review} className="w-full" />
           ) : null}
+          {request.review?.history.lastFollowUp ? (
+            <LastContactLine followUp={request.review.history.lastFollowUp} className="w-full bg-muted/60" />
+          ) : null}
 
           <p className="text-xs text-muted-foreground">
             Requested {dateFormatter.format(new Date(request.createdAt))}
@@ -1000,7 +1004,12 @@ function RequestList({
                   )}
                 </div>
                 {request.review ? (
-                  <AccessReviewLine review={request.review} className="mt-2" />
+                  <>
+                    <AccessReviewLine review={request.review} className="mt-2" />
+                    {request.review.history.lastFollowUp ? (
+                      <LastContactLine followUp={request.review.history.lastFollowUp} className="mt-1.5" />
+                    ) : null}
+                  </>
                 ) : null}
               </div>
               {/* Plain <li> content — nothing here wraps the row in a button,

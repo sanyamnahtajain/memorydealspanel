@@ -342,7 +342,11 @@ function Row({
 }) {
   const ends = entry.expiresAt ? new Date(entry.expiresAt) : null;
   const ended = ends ? ends.getTime() <= now.getTime() : false;
-  const next = entry.nextFollowUpAt ? new Date(entry.nextFollowUpAt) : null;
+  // An order after the team's last contact answers any planned call-back.
+  const orderedSinceContact = Boolean(
+    entry.lastFollowUp && entry.lastOrderAt && entry.lastOrderAt > entry.lastFollowUp.at,
+  );
+  const next = entry.nextFollowUpAt && !orderedSinceContact ? new Date(entry.nextFollowUpAt) : null;
   const dueBy = next ? next.getTime() < istDayStart(now, 1).getTime() : false;
   const overdue = next ? next.getTime() < istDayStart(now).getTime() : false;
   const wa = entry.phone ? buildWhatsAppLink(entry.phone, reminderMessage(entry, now).split("\n")) : null;
@@ -380,6 +384,10 @@ function Row({
           ) : next ? (
             <span className="inline-flex h-6 items-center rounded-full bg-muted px-2 text-[11px] font-medium text-muted-foreground">
               Next contact {shortIstDate(next)}
+            </span>
+          ) : orderedSinceContact ? (
+            <span className="inline-flex h-6 items-center rounded-full bg-success/10 px-2 text-[11px] font-semibold text-success">
+              Ordered since last contact
             </span>
           ) : null}
         </div>

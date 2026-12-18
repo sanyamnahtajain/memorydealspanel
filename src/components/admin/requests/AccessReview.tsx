@@ -10,12 +10,14 @@ import {
   KeyRound as KeyRoundIcon,
   Lock as LockIcon,
   OctagonX as OctagonXIcon,
+  PhoneCall,
   ShoppingCart as ShoppingCartIcon,
   Sparkles as SparklesIcon,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { formatPaise } from "@/lib/money";
+import { followUpLine, type FollowUpSummary } from "@/lib/access-board";
 import {
   agoLabel,
   OVERRIDE_REASON_MIN,
@@ -279,6 +281,9 @@ export function AccessReviewNotice({
       {review.advice ? (
         <p className="mt-2 text-xs font-medium text-muted-foreground">{review.advice}</p>
       ) : null}
+      {review.history.lastFollowUp ? (
+        <LastContactLine followUp={review.history.lastFollowUp} className="mt-2" />
+      ) : null}
       <div className="mt-3 space-y-3">
         <ReviewStats review={review} />
         {review.history.trail.length + (showNow ? 1 : 0) >= 2 ? (
@@ -286,6 +291,30 @@ export function AccessReviewNotice({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/**
+ * "Last contact: Call by Raj · 2h ago · Will order — “after stock check”" —
+ * the team's latest call or WhatsApp to the shop (Shop access follow-ups),
+ * so whoever decides a request knows what was already said. The relative
+ * time is computed on each render, so it is exempt from hydration matching.
+ */
+export function LastContactLine({ followUp, className }: { followUp: FollowUpSummary; className?: string }) {
+  return (
+    <p
+      className={cn(
+        "flex items-start gap-1.5 rounded-md bg-background/70 px-2 py-1 text-xs text-foreground [overflow-wrap:anywhere]",
+        className,
+      )}
+    >
+      <PhoneCall aria-hidden className="mt-px size-3.5 shrink-0 text-muted-foreground" />
+      <span className="min-w-0" suppressHydrationWarning>
+        <span className="font-medium">Last contact: </span>
+        {followUpLine(followUp, new Date())}
+        {followUp.note ? <span className="text-muted-foreground"> · “{followUp.note}”</span> : null}
+      </span>
+    </p>
   );
 }
 

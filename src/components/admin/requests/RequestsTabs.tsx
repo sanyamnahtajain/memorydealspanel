@@ -38,6 +38,7 @@ import {
   ReviewLevelPill,
   AccessReviewLine,
   AccessReviewNotice,
+  LastContactLine,
   OverrideReasonField,
   useApprovalGuard,
 } from "@/components/admin/requests/AccessReview";
@@ -613,7 +614,12 @@ function SnoozedList({
                 Requested {dateFormatter.format(new Date(request.createdAt))}
               </p>
               {request.review ? (
-                <AccessReviewLine review={request.review} className="mt-2" />
+                <>
+                  <AccessReviewLine review={request.review} className="mt-2" />
+                  {request.review.history.lastFollowUp ? (
+                    <LastContactLine followUp={request.review.history.lastFollowUp} className="mt-1.5" />
+                  ) : null}
+                </>
               ) : null}
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -787,7 +793,12 @@ function RenewalsList({
                   ) : null}
                 </div>
                 {item.review ? (
-                  <AccessReviewLine review={item.review} className="mt-2" showNow={false} />
+                  <>
+                    <AccessReviewLine review={item.review} className="mt-2" showNow={false} />
+                    {item.review.history.lastFollowUp ? (
+                      <LastContactLine followUp={item.review.history.lastFollowUp} className="mt-1.5" />
+                    ) : null}
+                  </>
                 ) : null}
               </div>
               <div className="flex max-w-full flex-wrap items-center gap-2">

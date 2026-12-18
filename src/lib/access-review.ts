@@ -16,6 +16,7 @@
  */
 
 import { formatPaise } from "@/lib/money";
+import type { FollowUpSummary } from "@/lib/access-board";
 
 /** Tunables in one place. Change here; every screen and the server follow. */
 export const ACCESS_REVIEW_POLICY = {
@@ -75,6 +76,12 @@ export interface AccessHistory {
   trail: TrailEvent[];
   /** Trail points older than the ones kept. */
   trailEarlier: number;
+  /**
+   * The team's latest call / WhatsApp reminder to this shop (Shop access
+   * follow-ups), so whoever decides a request sees what was said. Null when
+   * nobody has contacted the shop yet.
+   */
+  lastFollowUp: FollowUpSummary | null;
 }
 
 export type AccessReviewLevel =
@@ -123,6 +130,7 @@ export const EMPTY_HISTORY: AccessHistory = {
   viewsRecent: 0,
   trail: [],
   trailEarlier: 0,
+  lastFollowUp: null,
 };
 
 /**

@@ -9,12 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useIsMobile } from "@/components/common";
+import { DayStrip, dayKeyLabel, istDateKey } from "@/components/common/DayStrip";
+import { MAX_NEXT_DAYS } from "@/lib/access-board-input";
 import {
   CALL_OUTCOMES,
   NEXT_DATE_DEFAULT_DAYS,
   OUTCOME_LABEL,
   followUpLine,
-  istDayStart,
   type FollowUpOutcomeKey,
   type FollowUpSummary,
 } from "@/lib/access-board";
@@ -41,11 +42,20 @@ export interface FollowUpTarget {
   phone?: string | null;
 }
 
-const IST_OFFSET_MS = (5 * 60 + 30) * 60_000;
+/** One-tap notes for what shops usually say on the phone. */
+const QUICK_NOTES = [
+  "Will order this week",
+  "Wants the new stock list",
+  "Price is high",
+  "Shop busy, call later",
+  "Has stock already",
+] as const;
 
-/** IST calendar date "YYYY-MM-DD", `days` from today. */
-function istDateInput(now: Date, days: number): string {
-  return new Date(istDayStart(now, days).getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+/** Add a quick note to the text (". "-separated), or take it out again. */
+export function toggleQuickNote(text: string, quick: string): string {
+  const parts = text.split(/\.\s*/).map((p) => p.trim()).filter(Boolean);
+  const next = parts.includes(quick) ? parts.filter((p) => p !== quick) : [...parts, quick];
+  return next.join(". ").slice(0, 500);
 }
 
 export function LogFollowUpSheet({
@@ -94,7 +104,7 @@ function FollowUpForm({ entry, onDone }: { entry: FollowUpTarget; onDone: (f: Fo
   function pick(o: FollowUpOutcomeKey) {
     setOutcome(o);
     const days = NEXT_DATE_DEFAULT_DAYS[o];
-    setNextDate(days != null ? istDateInput(now, days) : "");
+    setNextDate(days != null ? istDateKey(now, days) : "");
   }
 
   const needsDate = outcome === "CALL_BACK";
@@ -169,34 +179,69 @@ function FollowUpForm({ entry, onDone }: { entry: FollowUpTarget; onDone: (f: Fo
         </fieldset>
 
         {outcome ? (
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-medium">{needsDate ? "Call back on" : "Next contact (optional)"}</span>
-            <input
-              type="date"
+          <div>
+            <div className="mb-2 flex items-baseline justify-between gap-2">
+              <span id="follow-up-next" className="text-sm font-medium">
+                {needsDate ? "Call back on" : "Next contact (optional)"}
+              </span>
+              {nextDate ? (
+                <span className="text-xs text-muted-foreground">{dayKeyLabel(nextDate)}</span>
+              ) : null}
+            </div>
+            <DayStrip
+              label={needsDate ? "Call back on" : "Next contact"}
               value={nextDate}
-              min={istDateInput(now, 0)}
-              max={istDateInput(now, 90)}
-              onChange={(e) => setNextDate(e.target.value)}
-              required={needsDate}
-              className="h-11 w-full rounded-lg border border-input bg-background px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 md:text-sm"
+              onChange={setNextDate}
+              now={now}
+              maxDays={MAX_NEXT_DAYS}
+              className="-mx-5 px-5"
             />
             <span className="mt-1 block text-xs text-muted-foreground">
-              The shop shows up under “Follow-ups due” on this day.
+              {nextDate
+                ? "The shop shows up under “Follow-ups due” on this day."
+                : needsDate
+                  ? "Pick the day to call back."
+                  : "No date: the shop won't come back in “Follow-ups due”."}
             </span>
-          </label>
+          </div>
         ) : null}
 
-        <label className="block">
-          <span className="mb-1.5 block text-sm font-medium">Note (optional)</span>
+        <div>
+          <label htmlFor="follow-up-note" className="mb-1.5 block text-sm font-medium">
+            Note (optional)
+          </label>
+          <div className="-mx-5 mb-2 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {QUICK_NOTES.map((q) => {
+              const used = note.includes(q);
+              return (
+                <button
+                  key={q}
+                  type="button"
+                  aria-pressed={used}
+                  onClick={() => setNote((n) => toggleQuickNote(n, q))}
+                  className={cn(
+                    "h-9 shrink-0 rounded-full border px-3 text-xs font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+                    used ? "border-primary bg-primary/10 text-foreground" : "border-border bg-background text-muted-foreground hover:bg-muted",
+                  )}
+                >
+                  {q}
+                </button>
+              );
+            })}
+          </div>
           <textarea
+            id="follow-up-note"
             value={note}
             onChange={(e) => setNote(e.target.value)}
             maxLength={500}
-            rows={3}
-            placeholder="e.g. Will order on Monday after a stock check"
-            className="w-full rounded-lg border border-input bg-background px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 md:text-sm"
+            rows={2}
+            placeholder="Tap a quick note above, or type"
+            className="w-full resize-none rounded-lg border border-input bg-background px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 md:text-sm"
           />
-        </label>
+          {note.length > 400 ? (
+            <span className="mt-1 block text-right text-xs text-muted-foreground tabular-nums">{note.length}/500</span>
+          ) : null}
+        </div>
 
         <section aria-label="Follow-up history">
           <h3 className="mb-2 text-sm font-medium">History</h3>
