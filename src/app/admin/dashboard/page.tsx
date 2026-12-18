@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, cache } from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import {
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { prisma } from "@/server/db";
+import { getEndingSoonSummary } from "@/server/services/access-board";
 import { resolveViewer } from "@/server/auth/viewer";
 import { isAdmin } from "@/server/types/viewer";
 import { AdminShell } from "@/components/shell/AdminShell";
@@ -69,6 +70,13 @@ const MOST_VIEWED_WINDOW_DAYS = 30;
  * activity and most-viewed sections, each of which streams in under its own
  * Suspense boundary with a matching skeleton.
  */
+/**
+ * Shops whose access ends in the next 7 days, counted per SHOP exactly like
+ * Admin → Shop access (renewed, removed and blocked shops excluded). Cached
+ * per request: the strip, the KPI card and the panel share one query.
+ */
+const loadEndingSoon = cache(() => getEndingSoonSummary(new Date(), 8));
+
 export default async function AdminDashboardPage({
   searchParams,
 }: {
@@ -84,20 +92,14 @@ export default async function AdminDashboardPage({
   // Cheap, unstreamed: the counts that mean work today. They power the
   // Requests nav badge and the "needs attention" strip, so they are read
   // before anything streams.
-  const now = new Date();
-  const [pendingRequestCount, toConfirmCount, outOfStockCount, expiringCount] =
+  const [pendingRequestCount, toConfirmCount, outOfStockCount, endingSoon] =
     await Promise.all([
       prisma.accessRequest.count({ where: { status: "PENDING" } }),
       prisma.order.count({ where: { status: "PLACED" } }),
       prisma.product.count({
         where: { deletedAt: null, status: "ACTIVE", stockStatus: "OUT_OF_STOCK" },
       }),
-      prisma.accessGrant.count({
-        where: {
-          revokedAt: null,
-          expiresAt: { gt: now, lte: new Date(now.getTime() + EXPIRING_WINDOW_DAYS * DAY_MS) },
-        },
-      }),
+      loadEndingSoon(),
     ]);
 
   const attention: AttentionItem[] = [
@@ -127,11 +129,13 @@ export default async function AdminDashboardPage({
     },
     {
       key: "expiring",
-      label: `access expiring in ${EXPIRING_WINDOW_DAYS}d`,
-      value: fmt(expiringCount),
-      href: "/admin/access?view=week",
+      label: `${endingSoon.total === 1 ? "shop" : "shops"} ending in ${EXPIRING_WINDOW_DAYS}d${
+        endingSoon.due > 0 ? ` · ${fmt(endingSoon.due)} follow-up${endingSoon.due === 1 ? "" : "s"} due` : ""
+      }`,
+      value: fmt(endingSoon.total),
+      href: endingSoon.due > 0 ? "/admin/access?view=due" : "/admin/access?view=tomorrow",
       icon: <AlarmClock aria-hidden />,
-      urgent: false,
+      urgent: endingSoon.due > 0,
     },
   ];
 
@@ -194,9 +198,6 @@ export default async function AdminDashboardPage({
 /* ------------------------------------------------------------------ */
 
 async function KpiSection() {
-  const now = new Date();
-  const expiringBefore = new Date(now.getTime() + EXPIRING_WINDOW_DAYS * DAY_MS);
-
   const [
     activeProducts,
     inactiveProducts,
@@ -204,7 +205,7 @@ async function KpiSection() {
     approvedCustomers,
     pendingCustomers,
     pendingRequests,
-    expiringSoon,
+    endingSoon,
   ] = await Promise.all([
     prisma.product.count({ where: { deletedAt: null, status: "ACTIVE" } }),
     prisma.product.count({ where: { deletedAt: null, status: "INACTIVE" } }),
@@ -212,12 +213,7 @@ async function KpiSection() {
     prisma.customer.count({ where: { status: "APPROVED" } }),
     prisma.customer.count({ where: { status: "PENDING" } }),
     prisma.accessRequest.count({ where: { status: "PENDING" } }),
-    prisma.accessGrant.count({
-      where: {
-        revokedAt: null,
-        expiresAt: { gt: now, lte: expiringBefore },
-      },
-    }),
+    loadEndingSoon(),
   ]);
 
   const totalProducts = activeProducts + inactiveProducts;
@@ -256,8 +252,8 @@ async function KpiSection() {
     },
     {
       key: "expiring",
-      label: `Expiring in ${EXPIRING_WINDOW_DAYS}d`,
-      value: fmt(expiringSoon),
+      label: `Shops ending in ${EXPIRING_WINDOW_DAYS}d`,
+      value: fmt(endingSoon.total),
       icon: <AlarmClock aria-hidden />,
     },
   ];
@@ -305,41 +301,26 @@ function InsightsSkeleton() {
 
 async function ExpiringSection() {
   const now = new Date();
-  const windowEnd = new Date(now.getTime() + EXPIRING_WINDOW_DAYS * DAY_MS);
+  const { rows, total, due } = await loadEndingSoon();
 
-  // Live grants (not revoked) with an expiry inside the window, soonest first.
-  const grants = await prisma.accessGrant.findMany({
-    where: {
-      revokedAt: null,
-      expiresAt: { gt: now, lte: windowEnd },
-    },
-    orderBy: { expiresAt: "asc" },
-    take: 8,
-    select: {
-      id: true,
-      expiresAt: true,
-      customer: {
-        select: { id: true, businessName: true, contactName: true, city: true },
-      },
-    },
-  });
-
-  const items: ExpiringGrantItem[] = grants.map((grant) => ({
-    id: grant.id,
-    businessName: grant.customer.businessName,
-    subtitle: grant.customer.city
-      ? `${grant.customer.contactName} · ${grant.customer.city}`
-      : grant.customer.contactName,
-    // Filtered on `gt: now`, so expiresAt is always present here.
-    expiresAt: grant.expiresAt!.toISOString(),
-    href: `/admin/customers?q=${encodeURIComponent(grant.customer.businessName)}`,
+  const items: ExpiringGrantItem[] = rows.map((shop) => ({
+    id: shop.customerId,
+    businessName: shop.businessName,
+    subtitle: shop.city ? `${shop.contactName} · ${shop.city}` : shop.contactName,
+    expiresAt: shop.expiresAt,
+    href: `/admin/customers?q=${encodeURIComponent(shop.businessName)}`,
   }));
+
+  const description =
+    total > rows.length
+      ? `Soonest ${rows.length} of ${fmt(total)} shops whose access ends this week.`
+      : "Shops whose access ends this week.";
 
   return (
     <DashboardPanel
-      title={`Expiring in ${EXPIRING_WINDOW_DAYS} days`}
-      description="Access grants nearing their expiry date."
-      action={{ label: "Shop access", href: "/admin/access?view=week" }}
+      title={`Ending in ${EXPIRING_WINDOW_DAYS} days`}
+      description={due > 0 ? `${description} ${fmt(due)} follow-up${due === 1 ? "" : "s"} due today.` : description}
+      action={{ label: "Shop access", href: due > 0 ? "/admin/access?view=due" : "/admin/access?view=tomorrow" }}
     >
       <ExpiringList items={items} now={now.getTime()} />
     </DashboardPanel>

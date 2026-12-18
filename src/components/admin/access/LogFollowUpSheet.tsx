@@ -15,7 +15,6 @@ import {
   OUTCOME_LABEL,
   followUpLine,
   istDayStart,
-  type AccessBoardEntry,
   type FollowUpOutcomeKey,
   type FollowUpSummary,
 } from "@/lib/access-board";
@@ -27,7 +26,20 @@ import { followUpHistoryAction, logFollowUpAction } from "@/server/actions/acces
  * outcome, an optional call-back date (pre-filled for "Call back later" /
  * "No answer"), an optional note. The shop's history sits underneath so
  * whoever calls next sees what was said before.
+ *
+ * Shared: Shop access opens it per row, and the customer profile
+ * (Customers, Requests) opens it from its Follow-ups section.
  */
+
+/** The shop a follow-up is logged for — all the sheet needs to know. */
+export interface FollowUpTarget {
+  customerId: string;
+  businessName: string;
+  contactName?: string | null;
+  city?: string | null;
+  /** Any stored format; shown with a Call button when it is a full number. */
+  phone?: string | null;
+}
 
 const IST_OFFSET_MS = (5 * 60 + 30) * 60_000;
 
@@ -45,7 +57,7 @@ export function LogFollowUpSheet({
 }: {
   /** Changes on every opening, so the form starts empty each time. */
   formKey: number;
-  entry: AccessBoardEntry | null;
+  entry: FollowUpTarget | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onLogged: (customerId: string, followUp: FollowUpSummary) => void;
@@ -72,30 +84,12 @@ export function LogFollowUpSheet({
   );
 }
 
-function FollowUpForm({ entry, onDone }: { entry: AccessBoardEntry; onDone: (f: FollowUpSummary) => void }) {
+function FollowUpForm({ entry, onDone }: { entry: FollowUpTarget; onDone: (f: FollowUpSummary) => void }) {
   const [now] = React.useState(() => new Date());
   const [outcome, setOutcome] = React.useState<FollowUpOutcomeKey | null>(null);
   const [nextDate, setNextDate] = React.useState("");
   const [note, setNote] = React.useState("");
   const [saving, setSaving] = React.useState(false);
-  const [history, setHistory] = React.useState<FollowUpSummary[] | null>(null);
-  const [historyError, setHistoryError] = React.useState(false);
-
-  React.useEffect(() => {
-    let live = true;
-    followUpHistoryAction({ customerId: entry.customerId })
-      .then((r) => {
-        if (!live) return;
-        if (r.ok) setHistory(r.history);
-        else setHistoryError(true);
-      })
-      .catch(() => {
-        if (live) setHistoryError(true);
-      });
-    return () => {
-      live = false;
-    };
-  }, [entry.customerId]);
 
   function pick(o: FollowUpOutcomeKey) {
     setOutcome(o);
@@ -130,7 +124,7 @@ function FollowUpForm({ entry, onDone }: { entry: AccessBoardEntry; onDone: (f: 
     }
   }
 
-  const tel = entry.phone ? `tel:+${normaliseWhatsAppNumber(entry.phone)}` : null;
+  const tel = telLink(entry.phone);
 
   return (
     <>
@@ -206,24 +200,7 @@ function FollowUpForm({ entry, onDone }: { entry: AccessBoardEntry; onDone: (f: 
 
         <section aria-label="Follow-up history">
           <h3 className="mb-2 text-sm font-medium">History</h3>
-          {historyError ? (
-            <p className="text-xs text-destructive">Couldn&apos;t load the history.</p>
-          ) : history === null ? (
-            <p className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Spinner className="size-3.5" /> Loading…
-            </p>
-          ) : history.length === 0 ? (
-            <p className="text-xs text-muted-foreground">No follow-ups yet.</p>
-          ) : (
-            <ol className="space-y-2">
-              {history.map((h, i) => (
-                <li key={`${h.at}-${i}`} className="rounded-lg bg-muted/50 px-3 py-2 text-xs">
-                  <p className="font-medium text-foreground">{followUpLine(h, now)}</p>
-                  {h.note ? <p className="mt-0.5 whitespace-pre-line text-muted-foreground">{h.note}</p> : null}
-                </li>
-              ))}
-            </ol>
-          )}
+          <FollowUpHistory customerId={entry.customerId} />
         </section>
       </div>
 
@@ -234,5 +211,68 @@ function FollowUpForm({ entry, onDone }: { entry: AccessBoardEntry; onDone: (f: 
         </Button>
       </div>
     </>
+  );
+}
+
+/** `tel:` link for a stored phone, or null when it isn't a full number. */
+export function telLink(phone: string | null | undefined): string | null {
+  const digits = phone ? normaliseWhatsAppNumber(phone) : "";
+  return digits.length >= 10 ? `tel:+${digits}` : null;
+}
+
+/**
+ * A shop's follow-up history, newest first (loads on mount; bump `reloadKey`
+ * to re-read after logging). Used by the Log call sheet and the customer
+ * profile.
+ */
+export function FollowUpHistory({
+  customerId,
+  reloadKey = 0,
+  emptyText = "No follow-ups yet.",
+}: {
+  customerId: string;
+  reloadKey?: number;
+  emptyText?: string;
+}) {
+  const [now] = React.useState(() => new Date());
+  const [history, setHistory] = React.useState<FollowUpSummary[] | null>(null);
+  const [failed, setFailed] = React.useState(false);
+
+  React.useEffect(() => {
+    let live = true;
+    followUpHistoryAction({ customerId })
+      .then((r) => {
+        if (!live) return;
+        if (r.ok) {
+          setHistory(r.history);
+          setFailed(false);
+        } else setFailed(true);
+      })
+      .catch(() => {
+        if (live) setFailed(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [customerId, reloadKey]);
+
+  if (failed) return <p className="text-xs text-destructive">Couldn&apos;t load the history.</p>;
+  if (history === null) {
+    return (
+      <p className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Spinner className="size-3.5" /> Loading…
+      </p>
+    );
+  }
+  if (history.length === 0) return <p className="text-xs text-muted-foreground">{emptyText}</p>;
+  return (
+    <ol className="space-y-2">
+      {history.map((h, i) => (
+        <li key={`${h.at}-${i}`} className="rounded-lg bg-muted/50 px-3 py-2 text-xs">
+          <p className="font-medium text-foreground">{followUpLine(h, now)}</p>
+          {h.note ? <p className="mt-0.5 whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{h.note}</p> : null}
+        </li>
+      ))}
+    </ol>
   );
 }

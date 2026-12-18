@@ -52,6 +52,8 @@ export const WEEK_DAYS = 7;
 export const ACCESS_PAGE_SIZE = 50;
 /** Most lines a copied list will hold. */
 export const COPY_LIST_MAX = 500;
+/** A second WhatsApp tap to the same shop by the same person within this many minutes is not logged again. */
+export const WHATSAPP_REPEAT_MINUTES = 10;
 
 /* ------------------------------------------------------------------ */
 /* IST calendar windows                                                */

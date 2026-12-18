@@ -2,7 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/server/db";
 
-import { getAccessBoardCounts, getAccessBoardPage, logFollowUp } from "./access-board";
+import {
+  getAccessBoardCounts,
+  getAccessBoardPage,
+  getEndingSoonSummary,
+  latestFollowUps,
+  listFollowUps,
+  logFollowUp,
+} from "./access-board";
 
 /**
  * The Shop access board against the local MongoDB. Every shop here carries a
@@ -204,5 +211,60 @@ describe("getAccessBoardCounts", () => {
       expect(counts[v]).toBe(all.total);
     }
     expect(counts.neverExpires).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("follow-up history stays exact at any size", () => {
+  it("a quiet shop's latest follow-up is found next to a very chatty one", async () => {
+    const chatty = await shop("Chatty", { grants: [{ endsInDays: 20 }] });
+    const quiet = await shop("Quiet", { grants: [{ endsInDays: 20 }] });
+    await logFollowUp(ADMIN, { customerId: quiet, channel: "CALL", outcome: "WILL_ORDER", note: "Monday" }, new Date(NOW.getTime() - 5 * DAY));
+    await prisma.customerFollowUp.createMany({
+      data: Array.from({ length: 30 }, (_, i) => ({
+        customerId: chatty,
+        adminId: ADMIN.adminId,
+        adminName: "Raj",
+        channel: "CALL" as const,
+        outcome: "NO_ANSWER" as const,
+        createdAt: new Date(NOW.getTime() - i * 60_000),
+      })),
+    });
+    const got = await latestFollowUps([chatty, quiet]);
+    expect(got.get(chatty)).toMatchObject({ count: 30, latest: { outcome: "NO_ANSWER", at: NOW.toISOString() } });
+    expect(got.get(quiet)).toMatchObject({ count: 1, latest: { outcome: "WILL_ORDER", note: "Monday" } });
+    expect(await latestFollowUps([])).toEqual(new Map());
+  });
+});
+
+describe("WhatsApp double taps", () => {
+  it("the same person's repeat tap within minutes is one reminder; others still log", async () => {
+    const id = await shop("DoubleTap", { grants: [{ endsInDays: 20 }] });
+    const t0 = new Date(NOW.getTime() - 60 * 60_000);
+    const first = await logFollowUp(ADMIN, { customerId: id, channel: "WHATSAPP", outcome: "MESSAGED" }, t0);
+    const again = await logFollowUp(ADMIN, { customerId: id, channel: "WHATSAPP", outcome: "MESSAGED" }, new Date(t0.getTime() + 3 * 60_000));
+    expect(again.at).toBe(first.at);
+    expect(await listFollowUps(id)).toHaveLength(1);
+
+    // A different person, or the same person much later, is a new reminder.
+    await logFollowUp({ adminId: "6a0000000000000000000002", name: "Neeraj" }, { customerId: id, channel: "WHATSAPP", outcome: "MESSAGED" }, new Date(t0.getTime() + 4 * 60_000));
+    await logFollowUp(ADMIN, { customerId: id, channel: "WHATSAPP", outcome: "MESSAGED" }, new Date(t0.getTime() + 30 * 60_000));
+    // A call is never swallowed.
+    await logFollowUp(ADMIN, { customerId: id, channel: "CALL", outcome: "NO_ANSWER" }, new Date(t0.getTime() + 31 * 60_000));
+    expect(await listFollowUps(id)).toHaveLength(4);
+  });
+});
+
+describe("getEndingSoonSummary (dashboard) counts like Shop access", () => {
+  it("per shop, after renewals, never blocked or removed; totals match the board", async () => {
+    const [summary, counts] = await Promise.all([getEndingSoonSummary(NOW, 50), getAccessBoardCounts(NOW)]);
+    expect(summary.total).toBe(counts.today + counts.tomorrow + counts.week);
+    expect(summary.due).toBe(counts.due);
+    const got = summary.rows.map((r) => r.customerId);
+    expect(got).toEqual(expect.arrayContaining([S.today, S.tomorrow, S.week]));
+    for (const out of [S.renewed, S.blocked, S.removed, S.forever, S.lapsed]) expect(got).not.toContain(out);
+    expect(new Set(got).size).toBe(got.length); // one row per shop
+    const times = summary.rows.map((r) => Date.parse(r.expiresAt));
+    expect([...times].sort((a, b) => a - b)).toEqual(times); // soonest first
+    expect((await getEndingSoonSummary(NOW, 2)).rows).toHaveLength(Math.min(2, summary.total));
   });
 });

@@ -4,6 +4,8 @@ import { prisma } from "@/server/db";
 import {
   ACCESS_PAGE_SIZE,
   CONTACTED_WITHIN_DAYS,
+  WEEK_DAYS,
+  WHATSAPP_REPEAT_MINUTES,
   istDayStart,
   viewWindow,
   type AccessBoardEntry,
@@ -278,38 +280,125 @@ export async function getAccessBoardCounts(now: Date = new Date()): Promise<Reco
   };
 }
 
+interface RawFollowUpGroup {
+  _id: unknown;
+  n: unknown;
+  last: { channel: unknown; outcome: unknown; adminName: unknown; note: unknown; nextAt: unknown; createdAt: unknown };
+}
+
+/**
+ * Latest follow-up and follow-up count for each given shop — ONE aggregation
+ * over the (customerId, createdAt) index. Exact however long any shop's
+ * history grows (a "take N newest overall" shortcut would miss quiet shops
+ * that sit next to a chatty one).
+ */
+export async function latestFollowUps(
+  customerIds: readonly string[],
+): Promise<Map<string, { latest: FollowUpSummary; count: number }>> {
+  const out = new Map<string, { latest: FollowUpSummary; count: number }>();
+  if (customerIds.length === 0) return out;
+  const raw = (await prisma.customerFollowUp.aggregateRaw({
+    pipeline: [
+      { $match: { customerId: { $in: customerIds.map((id) => ({ $oid: id })) } } },
+      { $sort: { customerId: 1, createdAt: -1 } },
+      {
+        $group: {
+          _id: "$customerId",
+          n: { $sum: 1 },
+          last: {
+            $first: {
+              channel: "$channel",
+              outcome: "$outcome",
+              adminName: "$adminName",
+              note: "$note",
+              nextAt: "$nextAt",
+              createdAt: "$createdAt",
+            },
+          },
+        },
+      },
+    ],
+  })) as unknown as RawFollowUpGroup[];
+  for (const g of raw) {
+    const at = fromEj(g.last.createdAt) as Date;
+    const next = fromEj(g.last.nextAt) as Date | null | undefined;
+    out.set(String(fromEj(g._id)), {
+      count: Number(fromEj(g.n)),
+      latest: {
+        channel: g.last.channel as FollowUpSummary["channel"],
+        outcome: g.last.outcome as FollowUpSummary["outcome"],
+        adminName: String(g.last.adminName ?? ""),
+        note: typeof g.last.note === "string" ? g.last.note : null,
+        at: at.toISOString(),
+        nextAt: next instanceof Date ? next.toISOString() : null,
+      },
+    });
+  }
+  return out;
+}
+
+export interface EndingSoonShop {
+  customerId: string;
+  businessName: string;
+  contactName: string;
+  city: string | null;
+  /** ISO — when this shop's access ends (latest live grant). */
+  expiresAt: string;
+}
+
+/**
+ * Dashboard summary, counted the same way as Shop access (per SHOP, after
+ * renewals, never blocked/removed shops): shops whose access ends within the
+ * next 7 IST days (= Ends today + Ends tomorrow + This week), the soonest few,
+ * and how many follow-ups are due. One aggregation.
+ */
+export async function getEndingSoonSummary(
+  now: Date = new Date(),
+  limit = 8,
+): Promise<{ total: number; due: number; rows: EndingSoonShop[] }> {
+  const window = { $match: { accessEnd: { $gt: ejDate(now), $lte: ejDate(istDayStart(now, WEEK_DAYS + 1)) } } };
+  const raw = (await prisma.accessGrant.aggregateRaw({
+    pipeline: [
+      ...baseStages(),
+      {
+        $facet: {
+          rows: [
+            window,
+            { $sort: { accessEnd: 1, "c.businessName": 1 } },
+            { $limit: Math.max(0, Math.min(limit, 50)) },
+            { $project: { accessEnd: 1, "c.businessName": 1, "c.contactName": 1, "c.city": 1 } },
+          ],
+          total: [window, { $count: "n" }],
+          due: [...viewMatches({ view: "due" }, now), { $count: "n" }],
+        },
+      },
+    ] as Prisma.InputJsonValue[],
+  })) as unknown as { rows: RawRow[]; total: { n: unknown }[]; due: { n: unknown }[] }[];
+  const f = raw[0] ?? { rows: [], total: [], due: [] };
+  return {
+    total: Number(fromEj(f.total[0]?.n) ?? 0),
+    due: Number(fromEj(f.due[0]?.n) ?? 0),
+    rows: f.rows.map((r) => ({
+      customerId: String(fromEj(r._id)),
+      businessName: String(r.c.businessName ?? ""),
+      contactName: String(r.c.contactName ?? ""),
+      city: typeof r.c.city === "string" && r.c.city.trim() ? r.c.city : null,
+      expiresAt: (fromEj(r.accessEnd) as Date).toISOString(),
+    })),
+  };
+}
+
 /** Turn raw rows into entries, with follow-ups and renewal requests (batched). */
 async function decorate(raw: RawRow[]): Promise<AccessBoardEntry[]> {
   if (raw.length === 0) return [];
   const ids = raw.map((r) => String(fromEj(r._id)));
-  const [followUps, followUpCounts, requests] = await Promise.all([
-    // Latest per shop: newest first, first hit wins. Bounded by page size × a
-    // small factor, so a chatty history can never blow up the page.
-    prisma.customerFollowUp.findMany({
-      where: { customerId: { in: ids } },
-      orderBy: { createdAt: "desc" },
-      take: ids.length * 5,
-      select: { customerId: true, channel: true, outcome: true, adminName: true, note: true, nextAt: true, createdAt: true },
-    }),
-    prisma.customerFollowUp.groupBy({ by: ["customerId"], where: { customerId: { in: ids } }, _count: { _all: true } }),
+  const [followUps, requests] = await Promise.all([
+    latestFollowUps(ids),
     prisma.accessRequest.findMany({
       where: { customerId: { in: ids }, status: { in: ["PENDING", "SNOOZED"] } },
       select: { customerId: true },
     }),
   ]);
-  const latest = new Map<string, FollowUpSummary>();
-  for (const f of followUps) {
-    if (latest.has(f.customerId)) continue;
-    latest.set(f.customerId, {
-      channel: f.channel,
-      outcome: f.outcome,
-      adminName: f.adminName,
-      note: f.note,
-      at: f.createdAt.toISOString(),
-      nextAt: f.nextAt?.toISOString() ?? null,
-    });
-  }
-  const countBy = new Map(followUpCounts.map((c) => [c.customerId, c._count._all]));
   const requested = new Set(requests.map((r) => r.customerId));
 
   return raw.map((r): AccessBoardEntry => {
@@ -333,8 +422,8 @@ async function decorate(raw: RawRow[]): Promise<AccessBoardEntry[]> {
       valueTotalPaise: stats ? Number(fromEj(stats.value)) : 0,
       lastOrderAt: last ? last.toISOString() : null,
       renewalRequested: requested.has(id),
-      lastFollowUp: latest.get(id) ?? null,
-      followUpCount: countBy.get(id) ?? 0,
+      lastFollowUp: followUps.get(id)?.latest ?? null,
+      followUpCount: followUps.get(id)?.count ?? 0,
       nextFollowUpAt: next instanceof Date ? next.toISOString() : null,
     };
   });
@@ -373,6 +462,21 @@ export async function logFollowUp(
   const customer = await prisma.customer.findUnique({ where: { id: input.customerId }, select: { id: true } });
   if (!customer) throw new FollowUpError("That shop no longer exists.");
 
+  // A double tap (or re-opening the same chat) is one reminder, not two: the
+  // same person's WhatsApp to the same shop within a few minutes is reused.
+  if (input.channel === "WHATSAPP" && !input.nextAt && !input.note?.trim()) {
+    const recent = await prisma.customerFollowUp.findFirst({
+      where: {
+        customerId: input.customerId,
+        adminId: admin.adminId,
+        channel: "WHATSAPP",
+        createdAt: { gt: new Date(now.getTime() - WHATSAPP_REPEAT_MINUTES * 60_000) },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    if (recent) return toSummary(recent);
+  }
+
   const note = input.note?.trim() ? input.note.trim().slice(0, 500) : null;
   const nextAt = input.nextAt ?? null;
   const [row] = await prisma.$transaction([
@@ -397,13 +501,24 @@ export async function logFollowUp(
       select: { id: true },
     }),
   ]);
+  return toSummary(row);
+}
+
+function toSummary(f: {
+  channel: FollowUpSummary["channel"];
+  outcome: FollowUpSummary["outcome"];
+  adminName: string;
+  note: string | null;
+  nextAt: Date | null;
+  createdAt: Date;
+}): FollowUpSummary {
   return {
-    channel: row.channel,
-    outcome: row.outcome,
-    adminName: row.adminName,
-    note: row.note,
-    at: row.createdAt.toISOString(),
-    nextAt: row.nextAt?.toISOString() ?? null,
+    channel: f.channel,
+    outcome: f.outcome,
+    adminName: f.adminName,
+    note: f.note,
+    at: f.createdAt.toISOString(),
+    nextAt: f.nextAt?.toISOString() ?? null,
   };
 }
 
@@ -415,12 +530,5 @@ export async function listFollowUps(customerId: string, take = 20): Promise<Foll
     take,
     select: { channel: true, outcome: true, adminName: true, note: true, nextAt: true, createdAt: true },
   });
-  return rows.map((f) => ({
-    channel: f.channel,
-    outcome: f.outcome,
-    adminName: f.adminName,
-    note: f.note,
-    at: f.createdAt.toISOString(),
-    nextAt: f.nextAt?.toISOString() ?? null,
-  }));
+  return rows.map(toSummary);
 }

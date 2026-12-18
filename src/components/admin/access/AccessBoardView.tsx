@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/common";
 import { Pager } from "@/components/common/Pager";
 import { Spinner } from "@/components/ui/spinner";
 import { buildWhatsAppLink } from "@/lib/whatsapp-link";
+import { copyText } from "@/lib/clipboard";
 import {
   ACCESS_VIEWS,
   VIEW_LABEL,
@@ -29,7 +30,8 @@ import {
 } from "@/lib/access-board";
 import { copyAccessListAction, logFollowUpAction } from "@/server/actions/access-board";
 
-import { LogFollowUpSheet } from "./LogFollowUpSheet";
+import { CustomerDetailModal, type CustomerDetailSeed } from "@/components/admin/customers/CustomerDetailModal";
+import { LogFollowUpSheet, telLink } from "./LogFollowUpSheet";
 
 /**
  * Shop access list: tabs per list, a "Not contacted" filter, server-side
@@ -94,6 +96,7 @@ export function AccessBoardView(props: AccessBoardViewProps) {
   const [logFor, setLogFor] = React.useState<AccessBoardEntry | null>(null);
   // A new key per opening, so the call form always starts empty.
   const [logKey, setLogKey] = React.useState(0);
+  const [profileFor, setProfileFor] = React.useState<CustomerDetailSeed | null>(null);
   const [copying, setCopying] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
 
@@ -151,18 +154,21 @@ export function AccessBoardView(props: AccessBoardViewProps) {
 
   async function copy() {
     setCopying(true);
+    // Start the clipboard write inside the tap (Safari needs that), feeding
+    // it the list the server is still building.
+    const result = copyAccessListAction({ view, contact, search: search || undefined });
+    const text = result.then((r) => (r.ok ? r.text : Promise.reject(new Error(r.error))));
     try {
-      const r = await copyAccessListAction({ view, contact, search: search || undefined });
-      if (!r.ok) {
-        toast.error(r.error);
-        return;
-      }
-      await navigator.clipboard.writeText(r.text);
+      await copyText(text);
+      const r = await result;
       setCopied(true);
-      toast.success(`Copied ${plural(r.count, "shop")}. Paste it in the team group.`);
+      toast.success(`Copied ${plural(r.ok ? r.count : 0, "shop")}. Paste it in the team group.`);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      toast.error("Couldn't copy the list. Please try again.");
+      const r = await result.catch(() => null);
+      toast.error(
+        r === null ? "No connection. Please try again." : !r.ok ? r.error : "Couldn't copy the list. Please try again.",
+      );
     } finally {
       setCopying(false);
     }
@@ -277,6 +283,16 @@ export function AccessBoardView(props: AccessBoardViewProps) {
                 setLogKey((k) => k + 1);
                 setLogFor(e);
               }}
+              onProfile={() =>
+                setProfileFor({
+                  id: e.customerId,
+                  businessName: e.businessName,
+                  contactName: e.contactName,
+                  city: e.city,
+                  phone: e.phone ?? undefined,
+                  expiresAt: e.expiresAt,
+                })
+              }
             />
           ))}
         </ul>
@@ -293,6 +309,18 @@ export function AccessBoardView(props: AccessBoardViewProps) {
         }}
         onLogged={onLogged}
       />
+
+      {/* The full profile in place: extend access, edit details, see history —
+          without leaving the list mid-call. */}
+      <CustomerDetailModal
+        customer={profileFor}
+        open={profileFor !== null}
+        onOpenChange={(o) => {
+          if (o) return;
+          setProfileFor(null);
+          router.refresh();
+        }}
+      />
     </div>
   );
 }
@@ -303,12 +331,14 @@ function Row({
   view,
   onWhatsApp,
   onLog,
+  onProfile,
 }: {
   entry: AccessBoardEntry;
   now: Date;
   view: AccessView;
   onWhatsApp: (e: AccessBoardEntry) => void;
   onLog: () => void;
+  onProfile: () => void;
 }) {
   const ends = entry.expiresAt ? new Date(entry.expiresAt) : null;
   const ended = ends ? ends.getTime() <= now.getTime() : false;
@@ -316,17 +346,20 @@ function Row({
   const dueBy = next ? next.getTime() < istDayStart(now, 1).getTime() : false;
   const overdue = next ? next.getTime() < istDayStart(now).getTime() : false;
   const wa = entry.phone ? buildWhatsAppLink(entry.phone, reminderMessage(entry, now).split("\n")) : null;
+  const tel = telLink(entry.phone);
 
   return (
     <li className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-start">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Link
-            href={`/admin/customers?q=${encodeURIComponent(entry.businessName)}`}
-            className="font-medium [overflow-wrap:anywhere] hover:underline"
+          <button
+            type="button"
+            onClick={onProfile}
+            aria-label={`Open ${entry.businessName}'s profile`}
+            className="text-left font-medium [overflow-wrap:anywhere] outline-none hover:underline focus-visible:underline"
           >
             {entry.businessName}
-          </Link>
+          </button>
           {entry.renewalRequested ? (
             <Link
               href="/admin/requests"
@@ -405,11 +438,27 @@ function Row({
             No phone
           </span>
         )}
+        {tel ? (
+          // Phones: one tap dials AND opens the log form, so it's waiting
+          // when the call ends.
+          <a
+            href={tel}
+            onClick={onLog}
+            aria-label={`Call ${entry.businessName}`}
+            className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-3.5 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 md:hidden"
+          >
+            <PhoneCall aria-hidden className="size-4" />
+            Call
+          </a>
+        ) : null}
         <button
           type="button"
           onClick={onLog}
           aria-label={`Log a call with ${entry.businessName}`}
-          className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-3.5 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 sm:flex-none"
+          className={cn(
+            "inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-3.5 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 sm:flex-none",
+            tel && "hidden md:inline-flex",
+          )}
         >
           <PhoneCall aria-hidden className="size-4" />
           Log call
