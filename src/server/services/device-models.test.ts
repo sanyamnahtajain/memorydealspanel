@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "@/server/db";
-import { listDeviceBrands, searchDeviceModels } from "./device-models";
+import { listDeviceBrands, modelIdForOrderedName, searchDeviceModels } from "./device-models";
 
 /**
  * The per-model picker's search against the local MongoDB. Scoped to QA rows
@@ -12,7 +12,9 @@ import { listDeviceBrands, searchDeviceModels } from "./device-models";
  * because models were listed A–Z by brand label.
  */
 
-const TAG = `qa${Date.now().toString(36)}`;
+// Always ends in a digit: an all-letter tag reads as a WORD to the name
+// tidier ("QAMXSPMDMA" → "Qamxspmdma"), which made one test flaky.
+const TAG = `qa${Date.now().toString(36)}9`;
 const ids: string[] = [];
 
 const ROWS: { name: string; brandName: string | null; sortOrder?: number }[] = [
@@ -120,5 +122,15 @@ describe("one spelling per model on save", () => {
     const iphone = await prisma.deviceModel.findFirst({ where: { name: { contains: TAG, mode: "insensitive" }, slug: { not: { startsWith: TAG } }, NOT: { id: { in: ids } } } });
     ids.push(iphone!.id);
     expect(iphone!.name).toBe(`iPhone 99 Pro ${TAG.toUpperCase()}`);
+  });
+});
+
+describe("modelIdForOrderedName — 'Ordered before' from frozen order lines", () => {
+  const byName = new Map([["iphone 17 pro", "A"], ["galaxy s24 — edge", "B"]]);
+  it("matches the plain name, and a coloured slice by the part before the colour", () => {
+    expect(modelIdForOrderedName(byName, "iPhone 17 Pro")).toBe("A");
+    expect(modelIdForOrderedName(byName, "iPhone 17 Pro — Cosmic Orange")).toBe("A");
+    expect(modelIdForOrderedName(byName, "Galaxy S24 — Edge")).toBe("B");
+    expect(modelIdForOrderedName(byName, "Nokia 3310")).toBeUndefined();
   });
 });

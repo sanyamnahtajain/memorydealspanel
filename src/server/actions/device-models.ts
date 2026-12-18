@@ -249,8 +249,8 @@ async function requirePickerViewer(): Promise<{ ok: true } | { ok: false; error:
  */
 async function productScope(
   productId: string | undefined,
-): Promise<{ ids: string[] | null; preferBrands: string[] }> {
-  if (!productId) return { ids: null, preferBrands: [] };
+): Promise<{ ids: string[] | null; preferBrands: string[]; colors: Record<string, string[]> | null }> {
+  if (!productId) return { ids: null, preferBrands: [], colors: null };
   const product = await prisma.product.findUnique({
     where: { id: productId },
     select: {
@@ -261,12 +261,13 @@ async function productScope(
       category: { select: { defaultAllocation: true } },
     },
   });
-  if (!product) return { ids: null, preferBrands: [] };
+  if (!product) return { ids: null, preferBrands: [], colors: null };
   const alloc =
     parseAllocation(product.allocation) ??
     parseAllocation(product.category?.defaultAllocation);
   return {
     ids: alloc && alloc.modelIds.length > 0 ? alloc.modelIds : null,
+    colors: alloc?.required ? (alloc.colors ?? null) : null,
     preferBrands: inferProductBrands({
       name: product.name,
       brand: product.brandRef?.name ?? product.brand,
@@ -301,6 +302,11 @@ export interface DeviceModelCatalog {
   preferred: string | null;
   /** Model ids this customer ordered before, most-ordered first. */
   usual: string[];
+  /**
+   * The colours each model comes in, for products sold by colour (camera
+   * rings). A model absent here has no colour choice. Empty for most products.
+   */
+  colors: Record<string, string[]>;
 }
 
 /**
@@ -324,7 +330,11 @@ export async function deviceModelCatalogAction(
     const preferred = scope.preferBrands.find((b) => models.some((m) => m.brand === b)) ?? null;
     const viewer = await resolveViewer();
     const usual = isCustomer(viewer) ? await customerUsualModels(viewer.customerId, models) : [];
-    return { ok: true, data: { models, preferred, usual } };
+    const listed = new Set(models.map((m) => m.id));
+    const colors = Object.fromEntries(
+      Object.entries(scope.colors ?? {}).filter(([id]) => listed.has(id)),
+    );
+    return { ok: true, data: { models, preferred, usual, colors } };
   } catch (error) {
     console.error("[actions/device-models] catalog failed:", error);
     return { ok: false, error: "Could not load models. Please retry." };

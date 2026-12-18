@@ -6,7 +6,7 @@ import { ChevronRight, ClipboardPaste, Search, Smartphone, X } from "lucide-reac
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { perModelIssueText, perModelRules } from "@/lib/allocation";
+import { perModelRules } from "@/lib/allocation";
 import { normalizeModelText } from "@/lib/allocation-paste";
 import { MAX_BREAKDOWN_ENTRIES } from "@/lib/schemas/cart";
 import { matchBreakdownPasteAction } from "@/server/actions/allocation-paste";
@@ -14,10 +14,15 @@ import { matchBreakdownPasteAction } from "@/server/actions/allocation-paste";
 import {
   allocationRowKey,
   modelsLabel,
+  needsColor,
+  rowIssueText,
+  rowLabel,
+  setRowColor,
   setRowQty,
   summarizeAllocation,
   type AllocationRow,
 } from "./allocation-rows";
+import { ColorTag, PickColorChips } from "./ColorChoice";
 import { ModelPicker } from "./ModelPicker";
 import { ModelQtyStepper } from "./ModelQtyStepper";
 import { prefetchModelCatalog } from "./use-model-catalog";
@@ -94,7 +99,7 @@ export function ModelAllocationBuilder({
 
   const findNorm = value.length > FIND_AFTER ? normalizeModelText(find) : "";
   const visibleRows =
-    findNorm === "" ? value : value.filter((r) => normalizeModelText(r.name).includes(findNorm));
+    findNorm === "" ? value : value.filter((r) => normalizeModelText(rowLabel(r)).includes(findNorm));
   const hiddenCount = value.length - visibleRows.length;
 
   function setQty(rowKey: string, qty: number) {
@@ -132,6 +137,8 @@ export function ModelAllocationBuilder({
             ...(row.custom ? { custom: true } : {}),
             name: row.name,
             qty: row.qty,
+            // Sold by colour: the row asks for one before it can be added.
+            ...(row.colors ? { colors: row.colors } : {}),
           });
         } else {
           capped = true;
@@ -305,7 +312,8 @@ export function ModelAllocationBuilder({
           <ul className="flex max-h-80 flex-col gap-1.5 overflow-auto overscroll-contain">
             {visibleRows.map((row) => {
               const key = allocationRowKey(row);
-              const issue = perModelIssueText(row.qty, rules);
+              const issue = rowIssueText(row, rules);
+              const label = rowLabel(row);
               const errorId = issue
                 ? `alloc-issue-${key.replace(/[^\p{L}\p{N}_-]+/gu, "-")}`
                 : undefined;
@@ -326,9 +334,12 @@ export function ModelAllocationBuilder({
                         the order breakdown.) */}
                     <span className="min-w-0 flex-1 py-1.5 text-sm [overflow-wrap:anywhere]">
                       {row.name}
+                      {row.color ? (
+                        <ColorTag color={row.color} className="mt-0.5 flex text-muted-foreground" />
+                      ) : null}
                     </span>
                     <ModelQtyStepper
-                      name={row.name}
+                      name={label}
                       qty={row.qty}
                       pack={rules.pack}
                       onChange={(n) => setQty(key, n)}
@@ -338,7 +349,7 @@ export function ModelAllocationBuilder({
                     />
                     <button
                       type="button"
-                      aria-label={`Remove ${row.name}`}
+                      aria-label={`Remove ${label}`}
                       disabled={disabled}
                       onClick={() => setQty(key, 0)}
                       className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40 md:size-8"
@@ -350,6 +361,15 @@ export function ModelAllocationBuilder({
                     <p id={errorId} className="mt-1 text-xs text-destructive">
                       {issue}
                     </p>
+                  ) : null}
+                  {needsColor(row) ? (
+                    <PickColorChips
+                      model={row.name}
+                      colors={row.colors ?? []}
+                      disabled={disabled}
+                      onPick={(c) => onChange(setRowColor(value, key, c))}
+                      className="mt-1.5 mb-0.5"
+                    />
                   ) : null}
                 </li>
               );

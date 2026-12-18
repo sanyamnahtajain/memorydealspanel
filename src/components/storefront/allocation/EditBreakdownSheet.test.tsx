@@ -41,6 +41,8 @@ function renderSheet(
     custom?: boolean;
     name: string;
     qty: number;
+    color?: string;
+    colors?: string[];
   }[],
   minPerModel: number | null = null,
 ) {
@@ -126,6 +128,27 @@ describe("stored split validated on open", () => {
         { modelId: "a", qty: 20 },
         { custom: true, name: "Nokia 3310", qty: 10 },
       ],
+    });
+  });
+});
+
+describe("models sold in colours (camera rings, Dec 2026)", () => {
+  it("a line from before colours asks for one, and Save unlocks once it's picked", async () => {
+    updateCartQuantityAction.mockResolvedValue({ ok: true, quantity: 10, itemCount: 10 });
+    renderSheet([{ modelId: "64b0000000000000000000bb", name: "iPhone 17 Pro", qty: 10, colors: ["Black", "Silver"] }]);
+    fireEvent.click(screen.getByRole("button", { name: /Edit models/ }));
+
+    expect(await screen.findByText("Pick a colour")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Save split/ })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "iPhone 17 Pro in Silver" }));
+    const save = screen.getByRole("button", { name: /Save split/ });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(updateCartQuantityAction).toHaveBeenCalled());
+    expect(updateCartQuantityAction.mock.calls[0][0]).toMatchObject({
+      quantity: 10,
+      breakdown: [{ modelId: "64b0000000000000000000bb", qty: 10, color: "Silver" }],
     });
   });
 });

@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  colorProblem,
+  colorsForModel,
   effectivePerModelPack,
+  matchColor,
+  MAX_COLORS_PER_MODEL,
+  modelWithColor,
+  normaliseColorMap,
   parseAllocation,
   perModelIssueText,
   perModelRules,
@@ -364,5 +370,71 @@ describe("config-level packMultiple (category default)", () => {
   it("category pack 10 composes into rules: min one pack, steps of 10", () => {
     const rules = perModelRules(null, effectivePerModelPack(10, null));
     expect(rules).toEqual({ pack: 10, min: 10 });
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Colours per model (AR+AF camera rings, Dec 2026)                    */
+/* ------------------------------------------------------------------ */
+
+describe("allocation colours", () => {
+  const A = "a".repeat(24);
+  const B = "b".repeat(24);
+
+  it("parses colours, tidying names and dropping duplicates / empty lists", () => {
+    const a = parseAllocation({
+      kind: "DEVICE_MODEL",
+      required: true,
+      modelIds: [A, B],
+      colors: { [A]: ["  Black ", "black", "Sierra   Blue", ""], [B]: [] },
+    });
+    expect(a?.colors).toEqual({ [A]: ["Black", "Sierra Blue"] });
+    expect(colorsForModel(a, A)).toEqual(["Black", "Sierra Blue"]);
+    expect(colorsForModel(a, B)).toEqual([]);
+  });
+
+  it("old configs have no colours, and a corrupt colours value never switches the split off", () => {
+    expect(parseAllocation({ kind: "DEVICE_MODEL", required: true, modelIds: [] })?.colors ?? null).toBeNull();
+    const bad = parseAllocation({ kind: "DEVICE_MODEL", required: true, modelIds: [A], colors: "nope" });
+    expect(bad?.required).toBe(true);
+    expect(bad?.colors).toBeNull();
+  });
+
+  it("knows when a colour is needed, unknown or unexpected", () => {
+    expect(colorProblem(["Black"], undefined)).toBe("pick-color");
+    expect(colorProblem(["Black"], "Pink")).toBe("color-gone");
+    expect(colorProblem([], "Black")).toBe("no-colors");
+    expect(colorProblem(["Black"], "BLACK")).toBeNull();
+    expect(colorProblem([], undefined)).toBeNull();
+    expect(matchColor(["Sierra Blue"], " sierra  blue ")).toBe("Sierra Blue");
+    expect(modelWithColor("iPhone 17 Pro", "Silver")).toBe("iPhone 17 Pro — Silver");
+    expect(modelWithColor("iPhone 17 Pro", null)).toBe("iPhone 17 Pro");
+  });
+
+  it("normaliseColorMap caps a model's list", () => {
+    const many = Array.from({ length: 40 }, (_, i) => `C${i}`);
+    expect(normaliseColorMap({ [A]: many })?.[A]).toHaveLength(MAX_COLORS_PER_MODEL);
+    expect(normaliseColorMap({ [A]: [" "] })).toBeNull();
+  });
+
+  it("a breakdown may list one model in several colours, but not the same colour twice", () => {
+    const ok = addToCartSchema.safeParse({
+      productId: A,
+      quantity: 20,
+      breakdown: [
+        { modelId: B, qty: 10, color: "Black" },
+        { modelId: B, qty: 10, color: "Silver" },
+      ],
+    });
+    expect(ok.success).toBe(true);
+    const dup = addToCartSchema.safeParse({
+      productId: A,
+      quantity: 20,
+      breakdown: [
+        { modelId: B, qty: 10, color: "Black" },
+        { modelId: B, qty: 10, color: "black" },
+      ],
+    });
+    expect(dup.success).toBe(false);
   });
 });

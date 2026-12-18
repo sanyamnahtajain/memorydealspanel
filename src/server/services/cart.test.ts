@@ -734,6 +734,104 @@ describe("addToCart — allocation breakdowns", () => {
     ]);
     expect(line?.issues).not.toContain("breakdown-mismatch");
   });
+
+  /* ---- Models sold in colours (AR+AF camera rings, Dec 2026) ---- */
+
+  async function makeColorProduct(colors: Record<string, string[]>): Promise<string> {
+    const productId = await makeAllocProduct({ modelIds: Object.keys(colors) });
+    await prisma.product.update({
+      where: { id: productId },
+      data: { allocation: { kind: "DEVICE_MODEL", required: true, modelIds: Object.keys(colors), colors } },
+    });
+    return productId;
+  }
+
+  it("stores one slice per colour, in the product's own spelling", async () => {
+    const customerId = await makeCustomer("colour-ok");
+    const m1 = await makeModel("Ring17");
+    const productId = await makeColorProduct({ [m1]: ["Black", "Sierra Blue"] });
+
+    await addToCart(approvedViewer(customerId), {
+      productId,
+      quantity: 15,
+      breakdown: [
+        { modelId: m1, qty: 10, color: "Black" },
+        { modelId: m1, qty: 5, color: "sierra blue" },
+      ],
+    });
+    // A repeat add of the same colour merges; a new colour appends.
+    await addToCart(approvedViewer(customerId), {
+      productId,
+      quantity: 5,
+      breakdown: [{ modelId: m1, qty: 5, color: "BLACK" }],
+    });
+
+    const row = await prisma.cartItem.findFirst({
+      where: { customerId, productId },
+      select: { quantity: true, breakdown: true },
+    });
+    expect(row?.quantity).toBe(20);
+    expect(row?.breakdown).toEqual([
+      { modelId: m1, qty: 15, color: "Black" },
+      { modelId: m1, qty: 5, color: "Sierra Blue" },
+    ]);
+
+    const cart = await getCart(approvedViewer(customerId));
+    const line = cart.lines.find((l) => l.productId === productId);
+    expect(line?.issues).not.toContain("breakdown-mismatch");
+    expect(line?.breakdown?.[0]).toMatchObject({ modelId: m1, qty: 15, color: "Black", colors: ["Black", "Sierra Blue"] });
+  });
+
+  it("refuses a coloured model without a colour, or in a colour it doesn't come in", async () => {
+    const customerId = await makeCustomer("colour-bad");
+    const m1 = await makeModel("Ring16");
+    const m2 = await makeModel("Plain");
+    const productId = await makeColorProduct({ [m1]: ["Black"] });
+    await prisma.product.update({
+      where: { id: productId },
+      data: { allocation: { kind: "DEVICE_MODEL", required: true, modelIds: [m1, m2], colors: { [m1]: ["Black"] } } },
+    });
+
+    await expect(
+      addToCart(approvedViewer(customerId), { productId, quantity: 10, breakdown: [{ modelId: m1, qty: 10 }] }),
+    ).rejects.toMatchObject({ code: "BREAKDOWN_INVALID", message: expect.stringContaining("Pick a colour") });
+    await expect(
+      addToCart(approvedViewer(customerId), { productId, quantity: 10, breakdown: [{ modelId: m1, qty: 10, color: "Pink" }] }),
+    ).rejects.toMatchObject({ code: "BREAKDOWN_INVALID", message: expect.stringContaining("Black") });
+    await expect(
+      addToCart(approvedViewer(customerId), { productId, quantity: 10, breakdown: [{ modelId: m2, qty: 10, color: "Black" }] }),
+    ).rejects.toMatchObject({ code: "BREAKDOWN_INVALID" });
+    // A model without colours still goes in plainly.
+    await addToCart(approvedViewer(customerId), { productId, quantity: 10, breakdown: [{ modelId: m2, qty: 10 }] });
+    expect(await cartItemCount(customerId)).toBe(10);
+  });
+
+  it("flags a line from before the product was sold by colour, and offers the colours", async () => {
+    const customerId = await makeCustomer("colour-legacy");
+    const m1 = await makeModel("Ring15");
+    const productId = await makeAllocProduct({ modelIds: [m1] });
+    await addToCart(approvedViewer(customerId), { productId, quantity: 10, breakdown: [{ modelId: m1, qty: 10 }] });
+
+    await prisma.product.update({
+      where: { id: productId },
+      data: { allocation: { kind: "DEVICE_MODEL", required: true, modelIds: [m1], colors: { [m1]: ["Black", "Silver"] } } },
+    });
+    const cart = await getCart(approvedViewer(customerId));
+    const line = cart.lines.find((l) => l.productId === productId);
+    expect(line?.issues).toContain("breakdown-mismatch");
+    expect(line?.breakdown?.[0]).toMatchObject({ modelId: m1, colors: ["Black", "Silver"] });
+    expect(line?.breakdown?.[0]?.color).toBeUndefined();
+
+    // Fixing it in the cart editor (full split with colours) clears the flag.
+    await updateQuantity(approvedViewer(customerId), {
+      productId,
+      quantity: 10,
+      breakdown: [{ modelId: m1, qty: 10, color: "silver" }],
+    });
+    const fixed = (await getCart(approvedViewer(customerId))).lines.find((l) => l.productId === productId);
+    expect(fixed?.issues).not.toContain("breakdown-mismatch");
+    expect(fixed?.breakdown?.[0]?.color).toBe("Silver");
+  });
 });
 
 describe("setCartRequirement — notes & photos", () => {

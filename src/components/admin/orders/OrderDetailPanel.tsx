@@ -573,8 +573,8 @@ function OrderLineRow({ line }: { line: OrderLineDTO }) {
                 key={`${b.modelName}-${i}`}
                 className="inline-flex max-w-full items-baseline gap-1 rounded-md border border-border bg-muted/50 px-1.5 py-0.5 text-xs [overflow-wrap:anywhere]"
               >
-                <span className="font-semibold tabular-nums text-foreground">{b.qty}×</span>
-                <span className="text-foreground/80">{b.modelName}</span>
+                <span className="shrink-0 font-semibold whitespace-nowrap tabular-nums text-foreground">{b.qty}×</span>
+                <span className="min-w-0 text-foreground/80">{b.modelName}</span>
               </li>
             ))}
           </ul>

@@ -174,6 +174,22 @@ export async function searchDeviceModels(
  * NAMES, so names are matched back to the master (case-insensitive) and
  * only models still in `scope` are returned.
  */
+/**
+ * The model behind a frozen order-line name (lowercased-name → id map). A
+ * coloured slice is frozen as "iPhone 17 Pro — Orange", so when the whole
+ * name isn't a model, the part before the last " — " is tried.
+ */
+export function modelIdForOrderedName(
+  byName: ReadonlyMap<string, string>,
+  modelName: string,
+): string | undefined {
+  const name = modelName.trim().toLowerCase();
+  const exact = byName.get(name);
+  if (exact) return exact;
+  const cut = name.lastIndexOf(" — ");
+  return cut > 0 ? byName.get(name.slice(0, cut).trim()) : undefined;
+}
+
 export async function customerUsualModels(
   customerId: string,
   scope: readonly BrandedModel[],
@@ -191,7 +207,7 @@ export async function customerUsualModels(
     for (const item of Array.isArray(o.items) ? (o.items as { breakdown?: unknown }[]) : []) {
       if (!Array.isArray(item?.breakdown)) continue;
       for (const e of item.breakdown as { modelName?: unknown; qty?: unknown }[]) {
-        const id = typeof e?.modelName === "string" ? byName.get(e.modelName.trim().toLowerCase()) : undefined;
+        const id = typeof e?.modelName === "string" ? modelIdForOrderedName(byName, e.modelName) : undefined;
         if (id) score.set(id, (score.get(id) ?? 0) + 1);
       }
     }

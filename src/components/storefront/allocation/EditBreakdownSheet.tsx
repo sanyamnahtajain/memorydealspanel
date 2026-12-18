@@ -21,6 +21,7 @@ import {
   ModelAllocationBuilder,
   type AllocationRow,
 } from "./ModelAllocationBuilder";
+import { needsColor, rowsToBreakdown } from "./allocation-rows";
 
 /**
  * EditBreakdownSheet — "Edit models" on an allocation cart line. Opens the
@@ -60,9 +61,10 @@ export function EditBreakdownSheet({
 
   const total = rows.reduce((acc, r) => acc + r.qty, 0);
   // Per-model pack/minimum rules — the builder shows the same issues inline.
+  // Per-model pack/minimum rules, and a colour on every row that needs one.
   const rowsOk =
     validatePerModelQuantities(rows, perModelRules(minPerModel, packMultiple))
-      .length === 0;
+      .length === 0 && !rows.some(needsColor);
   const ready =
     total > 0 &&
     clampQuantity(total, moq, packMultiple) === total &&
@@ -77,11 +79,7 @@ export function EditBreakdownSheet({
         productId,
         ...(variantId ? { variantId } : {}),
         quantity: total,
-        breakdown: rows.map((r) =>
-          r.custom || r.modelId === null
-            ? { custom: true as const, name: r.name, qty: r.qty }
-            : { modelId: r.modelId, qty: r.qty },
-        ),
+        breakdown: rowsToBreakdown(rows),
       });
       if (result.ok) {
         broadcastCartCount(result.itemCount);

@@ -16,7 +16,7 @@ import {
   setCartLineQty,
   useCartLineQty,
 } from "@/components/storefront/cart/cart-lines-store";
-import { summarizeAllocation, type AllocationRow } from "./allocation-rows";
+import { summarizeAllocation, type AllocationRow, rowsToBreakdown } from "./allocation-rows";
 import { ModelPicker } from "./ModelPicker";
 import { prefetchModelCatalog } from "./use-model-catalog";
 
@@ -80,11 +80,7 @@ export function CardModelAdd({
       const result = await addToCartAction({
         productId,
         quantity: summary.pcs,
-        breakdown: rows.map((r) =>
-          r.custom || r.modelId === null
-            ? { custom: true as const, name: r.name, qty: r.qty }
-            : { modelId: r.modelId, qty: r.qty },
-        ),
+        breakdown: rowsToBreakdown(rows),
       }).catch(() => ({ ok: false as const, reason: "error" as const, message: "No connection. Please try again." }));
 
       if (result.ok) {

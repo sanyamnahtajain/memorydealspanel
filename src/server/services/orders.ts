@@ -41,6 +41,10 @@ import {
 } from "@/server/services/coupons";
 import { allocateDiscount } from "@/lib/discount";
 import {
+  cleanColorName,
+  colorProblem,
+  colorsForModel,
+  modelWithColor,
   resolveEffectiveAllocation,
 } from "@/lib/allocation";
 import { limit } from "@/server/security/ratelimit";
@@ -540,16 +544,17 @@ export function priceLine(
   // typed line ({ custom: true, name }) — the buyer's model was missing from
   // the master list. Legacy rows only ever contain the master shape.
   type StoredEntry =
-    | { modelId: string; qty: number }
+    | { modelId: string; qty: number; color?: string }
     | { custom: true; name: string; qty: number };
   const entries: StoredEntry[] = Array.isArray(storedBreakdown)
-    ? (storedBreakdown as { modelId?: unknown; custom?: unknown; name?: unknown; qty?: unknown }[]).flatMap(
+    ? (storedBreakdown as { modelId?: unknown; custom?: unknown; name?: unknown; qty?: unknown; color?: unknown }[]).flatMap(
         (e): StoredEntry[] => {
           if (!e || !Number.isSafeInteger(e.qty) || (e.qty as number) <= 0) {
             return [];
           }
           if (typeof e.modelId === "string") {
-            return [{ modelId: e.modelId, qty: e.qty as number }];
+            const color = typeof e.color === "string" ? cleanColorName(e.color) : "";
+            return [{ modelId: e.modelId, qty: e.qty as number, ...(color ? { color } : {}) }];
           }
           if (e.custom === true && typeof e.name === "string" && e.name.trim() !== "") {
             return [{ custom: true, name: e.name.trim(), qty: e.qty as number }];
@@ -563,7 +568,7 @@ export function priceLine(
   const entryName = (e: StoredEntry): string =>
     "custom" in e
       ? e.name
-      : modelById.get(e.modelId)?.name ?? "Unknown model";
+      : modelWithColor(modelById.get(e.modelId)?.name ?? "Unknown model", e.color);
   let breakdownMismatch = false;
   let breakdown: { modelName: string; qty: number }[] | null = null;
   if (allocation?.required) {
@@ -576,7 +581,14 @@ export function priceLine(
     const modelsOk = entries.every((e) => {
       if ("custom" in e) return true;
       const m = modelById.get(e.modelId);
-      return m && m.status === "ACTIVE" && (!allowed || allowed.has(e.modelId));
+      return (
+        m &&
+        m.status === "ACTIVE" &&
+        (!allowed || allowed.has(e.modelId)) &&
+        // A model that comes in colours needs one of its colours (and one
+        // without colours takes none) — a stale colour blocks like a stale model.
+        colorProblem(colorsForModel(allocation, e.modelId), e.color) === null
+      );
     });
     // The clamp must ALSO not want to change the total — a raise would desync
     // quantity from the split, so it blocks instead of clamping here.

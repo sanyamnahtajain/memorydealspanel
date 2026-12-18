@@ -16,6 +16,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { StatusChip } from "@/components/common/StatusChip";
 import type { CartLineIssue } from "@/server/services/cart";
 import type { StockStatus } from "@/lib/schemas/shared";
+import { modelWithColor } from "@/lib/allocation";
 import type { CartLineData } from "@/app/(storefront)/account/cart/CartView";
 import { useEntranceInitial } from "@/components/motion/useEntrance";
 
@@ -172,7 +173,7 @@ export function CartLineRow({
               <p className="min-w-0 text-xs leading-relaxed [overflow-wrap:anywhere] text-muted-foreground">
                 {line.breakdown
                   .slice(0, 3)
-                  .map((b) => `${b.qty} × ${b.name}`)
+                  .map((b) => `${b.qty} × ${modelWithColor(b.name, b.color)}`)
                   .join(" · ")}
                 {line.breakdown.length > 3 ? ` · +${line.breakdown.length - 3} more` : ""}
               </p>
@@ -189,6 +190,8 @@ export function CartLineRow({
                   ...(b.custom ? { custom: true } : {}),
                   name: b.name,
                   qty: b.qty,
+                  ...(b.color ? { color: b.color } : {}),
+                  ...(b.colors ? { colors: b.colors } : {}),
                 }))}
                 disabled={!canOrder || busy}
                 onSaved={(quantity, rows) => {
@@ -200,6 +203,8 @@ export function CartLineRow({
                       ...(r.custom ? { custom: true } : {}),
                       name: r.name,
                       qty: r.qty,
+                      ...(r.color ? { color: r.color } : {}),
+                      ...(r.colors ? { colors: r.colors } : {}),
                     })),
                     issues: l.issues.filter((i) => i !== "breakdown-mismatch"),
                     lineTotalPaise:

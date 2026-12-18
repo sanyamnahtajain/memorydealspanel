@@ -189,6 +189,28 @@ describe("renderOrderPdf", () => {
     expect(String.fromCharCode(...bytes.slice(0, 4))).toBe("%PDF");
   });
 
+  it("prints a coloured slice with a plain dash, never a '?' (camera rings, Dec 2026)", async () => {
+    const bytes = await renderOrderPdf({
+      ...DATA,
+      lines: [
+        {
+          name: "AR+AF CAMERA RING IPHONE",
+          qty: 20,
+          ratePaise: 2500,
+          amountPaise: 50000,
+          breakdown: [
+            { modelName: "iPhone 17 Pro — Silver", qty: 10 },
+            { modelName: "iPhone 17 — Sierra Blue", qty: 10 },
+          ],
+        },
+      ],
+    });
+    const text = pdfText(bytes);
+    expect(text).toContain("iPhone 17 Pro - Silver");
+    expect(text).toContain("iPhone 17 - Sierra Blue");
+    expect(text).not.toContain("Pro ? Silver");
+  });
+
   it("paginates a long order without losing the totals block", async () => {
     const lines = Array.from({ length: 120 }, (_, i) => ({
       name: `Item ${i + 1}`, qty: 1, ratePaise: 1000, amountPaise: 1000,

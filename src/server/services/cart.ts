@@ -31,7 +31,12 @@ function r2PublicBase(): string {
   return publicBaseOrEmpty();
 }
 import {
+  cleanColorName,
+  colorKey,
+  colorProblem,
+  colorsForModel,
   effectivePerModelPack,
+  matchColor,
   resolveEffectiveAllocation,
   type Allocation,
 } from "@/lib/allocation";
@@ -174,6 +179,10 @@ export interface CartLine {
     custom?: boolean;
     name: string;
     qty: number;
+    /** The slice's colour, for models that come in colours. */
+    color?: string;
+    /** The colours this model comes in (present only when it has some). */
+    colors?: string[];
   }[] | null;
   /** Live stock status of the ordered unit. */
   stockStatus: StockStatus;
@@ -752,7 +761,12 @@ export async function getCart(viewer: CustomerViewer): Promise<Cart> {
         const modelsOk = entries.every((e) => {
           if (isCustomEntry(e)) return true;
           const m = modelById.get(e.modelId);
-          return m && m.status === "ACTIVE" && (!allowed || allowed.has(e.modelId));
+          return (
+            m &&
+            m.status === "ACTIVE" &&
+            (!allowed || allowed.has(e.modelId)) &&
+            colorProblem(colorsForModel(unit.allocation, e.modelId), e.color) === null
+          );
         });
         if (entries.length === 0 || sum !== row.quantity || !modelsOk) {
           issues.push("breakdown-mismatch");
@@ -819,15 +833,21 @@ export async function getCart(viewer: CustomerViewer): Promise<Cart> {
       breakdown: (() => {
         const entries = parseStoredBreakdown(row.breakdown);
         if (entries.length === 0) return null;
-        return entries.map((e) =>
-          isCustomEntry(e)
-            ? { modelId: null, custom: true, name: e.name, qty: e.qty }
-            : {
-                modelId: e.modelId,
-                name: modelById.get(e.modelId)?.name ?? "Removed model",
-                qty: e.qty,
-              },
-        );
+        return entries.map((e) => {
+          if (isCustomEntry(e)) {
+            return { modelId: null, custom: true, name: e.name, qty: e.qty };
+          }
+          const colors = unit?.allocation?.required
+            ? colorsForModel(unit.allocation, e.modelId)
+            : [];
+          return {
+            modelId: e.modelId,
+            name: modelById.get(e.modelId)?.name ?? "Removed model",
+            qty: e.qty,
+            ...(e.color ? { color: e.color } : {}),
+            ...(colors.length > 0 ? { colors } : {}),
+          };
+        });
       })(),
       stockStatus,
       unitPricePaise: pricePaise,
@@ -973,7 +993,7 @@ export interface CartMutationResult {
  * JSON stays backward-compatible by construction.
  */
 type BreakdownEntry =
-  | { modelId: string; qty: number }
+  | { modelId: string; qty: number; color?: string }
   | { custom: true; name: string; qty: number };
 
 /** Narrow a breakdown entry to the custom (typed) shape. */
@@ -983,11 +1003,14 @@ function isCustomEntry(
   return "custom" in e && e.custom === true;
 }
 
-/** Stable dedupe/merge key: the model id, or the normalized typed name. */
+/**
+ * Stable dedupe/merge key: the model id (plus the colour, for models that
+ * come in colours — "iPhone 17 Pro Silver" and "… Orange" are two slices),
+ * or the normalized typed name.
+ */
 function breakdownKey(e: BreakdownEntry): string {
-  return isCustomEntry(e)
-    ? `custom:${normalizeModelText(e.name)}`
-    : e.modelId;
+  if (isCustomEntry(e)) return `custom:${normalizeModelText(e.name)}`;
+  return e.color ? `${e.modelId}#${colorKey(e.color)}` : e.modelId;
 }
 
 /** Parse a STORED breakdown JSON defensively — corrupt data yields []. */
@@ -999,7 +1022,15 @@ function parseStoredBreakdown(raw: unknown): BreakdownEntry[] {
     const rec = e as { modelId?: unknown; custom?: unknown; name?: unknown; qty?: unknown };
     if (!Number.isSafeInteger(rec.qty) || (rec.qty as number) <= 0) continue;
     if (typeof rec.modelId === "string") {
-      out.push({ modelId: rec.modelId, qty: rec.qty as number });
+      const color =
+        typeof (rec as { color?: unknown }).color === "string"
+          ? cleanColorName((rec as { color: string }).color)
+          : "";
+      out.push({
+        modelId: rec.modelId,
+        qty: rec.qty as number,
+        ...(color ? { color } : {}),
+      });
     } else if (rec.custom === true && typeof rec.name === "string") {
       const name = rec.name
         .replace(/\s+/g, " ")
@@ -1072,6 +1103,28 @@ async function assertBreakdownModels(
         "BREAKDOWN_INVALID",
         `"${row.name}" is not available for this product.`,
       );
+    }
+    // Colours: a model that comes in colours needs one of ITS colours; a
+    // model without colours takes none. The stored spelling is the config's.
+    const colors = colorsForModel(allocation, e.modelId);
+    switch (colorProblem(colors, e.color)) {
+      case "pick-color":
+        throw new CartError(
+          "BREAKDOWN_INVALID",
+          `Pick a colour for ${row.name}.`,
+        );
+      case "color-gone":
+        throw new CartError(
+          "BREAKDOWN_INVALID",
+          `${row.name} doesn't come in ${e.color} — pick one of: ${colors.join(", ")}.`,
+        );
+      case "no-colors":
+        throw new CartError(
+          "BREAKDOWN_INVALID",
+          `${row.name} has no colour choice — add it without a colour.`,
+        );
+      default:
+        if (e.color) e.color = matchColor(colors, e.color) ?? e.color;
     }
   }
 }

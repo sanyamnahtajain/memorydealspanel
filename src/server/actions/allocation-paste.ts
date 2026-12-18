@@ -4,7 +4,7 @@ import { prisma } from "@/server/db";
 import { resolveViewer } from "@/server/auth/viewer";
 import { isAdmin, isCustomer } from "@/server/types/viewer";
 import { limit } from "@/server/security/ratelimit";
-import { resolveEffectiveAllocation } from "@/lib/allocation";
+import { colorsForModel, resolveEffectiveAllocation } from "@/lib/allocation";
 import {
   matchBreakdownPasteSchema,
   matchPasteText,
@@ -89,7 +89,13 @@ export async function matchBreakdownPasteAction(
     });
 
     const result = matchPasteText(parsed.data.text, candidates);
-    return { ok: true, ...result };
+    // Models sold by colour come back WITH their colours, so the builder
+    // asks for one right on the row (a pasted line never names the colour).
+    const rows = result.rows.map((r) => {
+      const colors = allocation?.required ? colorsForModel(allocation, r.modelId) : [];
+      return colors.length > 0 ? { ...r, colors } : r;
+    });
+    return { ok: true, ...result, rows };
   } catch (error) {
     console.error("[actions/allocation-paste] match failed:", error);
     return { ok: false, message: "Could not read your list. Please try again." };

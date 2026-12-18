@@ -103,6 +103,8 @@ export interface PasteMatchRow {
   custom?: true;
   name: string;
   qty: number;
+  /** The colours this model comes in — the buyer still has to pick one. */
+  colors?: string[];
 }
 
 export interface PasteMatchResult {

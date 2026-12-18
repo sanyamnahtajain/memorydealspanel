@@ -125,6 +125,8 @@ export interface CartLineData {
     custom?: boolean;
     name: string;
     qty: number;
+    color?: string;
+    colors?: string[];
   }[] | null;
   /** Whether this product accepts a requirement note + photos. */
   allowRequirementNotes: boolean;

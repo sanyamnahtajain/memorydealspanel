@@ -566,6 +566,69 @@ describe("placeOrder — allocation breakdowns", () => {
     if (!result.ok) expect(result.error).toBe("empty");
   });
 
+  /* ---- Models sold in colours (AR+AF camera rings, Dec 2026) ---- */
+
+  async function makeColorProduct(colors: Record<string, string[]>): Promise<string> {
+    const productId = await makeProduct({ price: 10000 });
+    await prisma.product.update({
+      where: { id: productId },
+      data: {
+        allocation: { kind: "DEVICE_MODEL", required: true, modelIds: Object.keys(colors), colors },
+      },
+    });
+    return productId;
+  }
+
+  it("snapshots each colour as its own line: 'Model — Colour'", async () => {
+    const customerId = await makeCustomer();
+    await grantAccess(customerId);
+    const m1 = await makeModel("iPhone 17 Pro");
+    const productId = await makeColorProduct({ [m1.id]: ["Black", "Silver"] });
+
+    await prisma.cartItem.create({
+      data: {
+        customerId,
+        productId,
+        quantity: 30,
+        breakdown: [
+          { modelId: m1.id, qty: 10, color: "Black" },
+          { modelId: m1.id, qty: 20, color: "Silver" },
+        ],
+      },
+    });
+
+    const result = await placeOrder(customerId, {});
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      const item = (result.order.items as { breakdown?: { modelName: string; qty: number }[] }[])[0];
+      expect(item.breakdown).toEqual([
+        { modelName: `${m1.name} — Black`, qty: 10 },
+        { modelName: `${m1.name} — Silver`, qty: 20 },
+      ]);
+    }
+  });
+
+  it("blocks placement when a coloured model has no colour (or a colour it no longer comes in)", async () => {
+    const customerId = await makeCustomer();
+    await grantAccess(customerId);
+    const m1 = await makeModel("iPhone 16");
+    const productId = await makeColorProduct({ [m1.id]: ["Black"] });
+
+    // A line from before the product was sold by colour.
+    await prisma.cartItem.create({
+      data: { customerId, productId, quantity: 10, breakdown: [{ modelId: m1.id, qty: 10 }] },
+    });
+    let result = await placeOrder(customerId, {});
+    expect(result.ok).toBe(false);
+
+    await prisma.cartItem.updateMany({
+      where: { customerId },
+      data: { breakdown: [{ modelId: m1.id, qty: 10, color: "Pink" }] },
+    });
+    result = await placeOrder(customerId, {});
+    expect(result.ok).toBe(false);
+  });
+
   it("blocks placement when a model went inactive after adding", async () => {
     const customerId = await makeCustomer();
     await grantAccess(customerId);

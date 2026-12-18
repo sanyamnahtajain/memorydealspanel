@@ -208,7 +208,15 @@ const INK = rgb(0.08, 0.08, 0.08);
 const MUTED = rgb(0.4, 0.4, 0.4);
 
 function winAnsiSafe(s: string): string {
-  return s.replace(/[^\x20-\x7E\xA0-\xFF]+/g, "?").replace(/\?{2,}/g, "?");
+  return s
+    // Typographic punctuation has a plain stand-in — "iPhone 17 Pro — Silver"
+    // must print as "iPhone 17 Pro - Silver", never "iPhone 17 Pro ? Silver".
+    .replace(/[\u2012-\u2015\u2212]/g, "-")
+    .replace(/[\u2018\u2019\u201A\u2032]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u2033]/g, '"')
+    .replace(/\u2026/g, "...")
+    .replace(/[^\x20-\x7E\xA0-\xFF]+/g, "?")
+    .replace(/\?{2,}/g, "?");
 }
 
 /** paise → "500.00" (bill-style two-decimal number, Indian grouping). */

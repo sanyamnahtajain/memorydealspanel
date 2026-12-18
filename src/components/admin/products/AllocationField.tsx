@@ -9,6 +9,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { searchDeviceModelsAction } from "@/server/actions/device-models";
 import { ModelQuickAdd } from "./ModelQuickAdd";
+import { ModelColorsEditor, type ModelColors } from "./ModelColorsEditor";
 
 /**
  * AllocationField — the product editor's "Model allocation" controls:
@@ -20,6 +21,9 @@ import { ModelQuickAdd } from "./ModelQuickAdd";
  * every brand — only right for a product that truly fits any phone. Most
  * glass is cut for one family (owner, Dec 2026: an iPhone-only glass must
  * never offer Vivo), so the editor says plainly what empty means.
+ *
+ * Products sold in colours (camera rings) also list each model's colours —
+ * see ModelColorsEditor.
  */
 
 export interface AllocationModelRef {
@@ -32,12 +36,16 @@ export function AllocationField({
   onEnabledChange,
   models,
   onModelsChange,
+  colors,
+  onColorsChange,
   disabled = false,
 }: {
   enabled: boolean;
   onEnabledChange: (on: boolean) => void;
   models: AllocationModelRef[];
   onModelsChange: (models: AllocationModelRef[]) => void;
+  colors: ModelColors;
+  onColorsChange: (colors: ModelColors) => void;
   disabled?: boolean;
 }) {
   const [query, setQuery] = React.useState("");
@@ -221,6 +229,15 @@ export function AllocationField({
             </p>
           )}
         </div>
+      ) : null}
+
+      {enabled ? (
+        <ModelColorsEditor
+          models={models}
+          colors={colors}
+          onColorsChange={onColorsChange}
+          disabled={disabled}
+        />
       ) : null}
     </div>
   );

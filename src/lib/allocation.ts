@@ -20,6 +20,89 @@ import { normalisePack } from "@/lib/quantity";
  * colours) is an additive change, not a schema break.
  */
 
+/* ------------------------------------------------------------------ */
+/* Colours per model                                                   */
+/* ------------------------------------------------------------------ */
+
+/** Most colours one model may list. */
+export const MAX_COLORS_PER_MODEL = 24;
+/** Longest colour name ("Titanium Brown", "Sierra Blue"). */
+export const MAX_COLOR_NAME = 30;
+
+/** Tidy a typed colour: control chars out, spaces collapsed, trimmed, capped. */
+export function cleanColorName(raw: string): string {
+  return raw
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_COLOR_NAME)
+    .trim();
+}
+
+/** Case-insensitive identity of a colour ("sierra blue" = "Sierra Blue"). */
+export const colorKey = (color: string): string => cleanColorName(color).toLowerCase();
+
+/**
+ * Clean a stored/edited colour map: names tidied, duplicates (any case)
+ * dropped keeping the first spelling, empty lists removed, capped per model.
+ * Returns null when nothing is left, so "no colours" has ONE representation.
+ */
+export function normaliseColorMap(
+  raw: Record<string, readonly string[]> | null | undefined,
+): Record<string, string[]> | null {
+  if (!raw) return null;
+  const out: Record<string, string[]> = {};
+  for (const [modelId, list] of Object.entries(raw)) {
+    const seen = new Set<string>();
+    const colors: string[] = [];
+    for (const c of list) {
+      const name = cleanColorName(c);
+      const key = name.toLowerCase();
+      if (!name || seen.has(key)) continue;
+      seen.add(key);
+      colors.push(name);
+      if (colors.length >= MAX_COLORS_PER_MODEL) break;
+    }
+    if (colors.length > 0) out[modelId] = colors;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+/** The colours a model comes in for this config ([] = no colour choice). */
+export function colorsForModel(
+  allocation: Pick<Allocation, "colors"> | null | undefined,
+  modelId: string | null | undefined,
+): string[] {
+  if (!allocation?.colors || !modelId) return [];
+  return allocation.colors[modelId] ?? [];
+}
+
+/** The configured spelling of `color` in `list`, or null when not offered. */
+export function matchColor(list: readonly string[], color: string | null | undefined): string | null {
+  if (!color) return null;
+  const key = colorKey(color);
+  return list.find((c) => c.toLowerCase() === key) ?? null;
+}
+
+/**
+ * Is this (model, colour) pair orderable? A model with colours needs one of
+ * them; a model without colours takes none. Null = fine.
+ */
+export function colorProblem(
+  list: readonly string[],
+  color: string | null | undefined,
+): "pick-color" | "color-gone" | "no-colors" | null {
+  const has = Boolean(color && cleanColorName(color));
+  if (list.length === 0) return has ? "no-colors" : null;
+  if (!has) return "pick-color";
+  return matchColor(list, color) ? null : "color-gone";
+}
+
+/** "iPhone 17 Pro — Silver": how a coloured slice reads on orders and PDFs. */
+export function modelWithColor(name: string, color: string | null | undefined): string {
+  return color ? `${name} — ${color}` : name;
+}
+
 export const allocationSchema = z.object({
   kind: z.literal("DEVICE_MODEL"),
   /** When true, a cart line for this product MUST carry a breakdown. */
@@ -52,6 +135,18 @@ export const allocationSchema = z.object({
     .int()
     .min(1)
     .max(MAX_QTY_PER_LINE)
+    .nullish()
+    .catch(null),
+  /**
+   * OPTIONAL colours per model ("iPhone 17 Pro: Black, Silver, Orange") for
+   * products that come in colours — camera rings, cases. A model listed here
+   * MUST be ordered with one of its colours; a model not listed has no colour
+   * choice. Same legacy-safe rules: absent on every old config, and a corrupt
+   * value degrades to null instead of failing the whole config.
+   */
+  colors: z
+    .record(objectIdSchema, z.array(z.string()).max(MAX_COLORS_PER_MODEL * 2))
+    .transform(normaliseColorMap)
     .nullish()
     .catch(null),
 });

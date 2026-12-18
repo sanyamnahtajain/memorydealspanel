@@ -4,6 +4,8 @@ import * as React from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   History,
   LayoutGrid,
   ListChecks,
@@ -21,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { hapticSuccess, hapticTap } from "@/lib/haptics";
-import { perModelIssueText, type PerModelRules } from "@/lib/allocation";
+import { colorKey, perModelIssueText, type PerModelRules } from "@/lib/allocation";
 import { normalizeModelText } from "@/lib/allocation-paste";
 import { rankModels, summarizeBrands, type BrandedModel } from "@/lib/device-brands";
 import { groupBySeries, shouldShowSeries, type SeriesSection } from "@/lib/device-series";
@@ -31,10 +33,14 @@ import { useBackToClose } from "@/components/common/use-back-to-close";
 import {
   allocationRowKey,
   modelsLabel,
+  rowIssueText,
+  rowLabel,
+  setRowColor,
   setRowQty,
   type AllocationRow,
   type AllocationSummary,
 } from "./allocation-rows";
+import { ColorDot, ColorTag, PickColorChips } from "./ColorChoice";
 import { ModelQtyStepper } from "./ModelQtyStepper";
 import { useModelCatalog } from "./use-model-catalog";
 
@@ -78,12 +84,18 @@ interface ViewOption {
   icon?: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
 }
 
-/** One list line: a master model, or the buyer's own typed name. */
+/**
+ * One list line: a master model, or the buyer's own typed name. In the
+ * "Chosen" view a line is one chosen ROW, so it also carries that row's
+ * colour (`color` set, possibly null) — elsewhere `color` is absent and a
+ * model sold by colour shows all its colours.
+ */
 interface Item {
   key: string;
   name: string;
   brand: string | null;
   model: BrandedModel | null;
+  color?: string | null;
 }
 
 const modelItem = (m: BrandedModel): Item => ({ key: m.id, name: m.name, brand: m.brand, model: m });
@@ -136,7 +148,11 @@ export function ModelPicker({
     [data, byId],
   );
 
+  const colorsById = React.useMemo(() => data?.colors ?? {}, [data]);
   const qtyByKey = React.useMemo(() => new Map(value.map((r) => [allocationRowKey(r), r.qty] as const)), [value]);
+  const pickedIds = React.useMemo(() => new Set(value.flatMap((r) => (r.modelId ? [r.modelId] : []))), [value]);
+  // Models sold by colour whose colours are showing (ADD tapped, none picked yet).
+  const [openColors, setOpenColors] = React.useState<ReadonlySet<string>>(() => new Set());
   const pickedByBrand = React.useMemo(() => {
     const counts = new Map<string, number>();
     for (const r of value) {
@@ -174,7 +190,7 @@ export function ModelPicker({
         view: { kind: "usual" },
         label: "Ordered before",
         count: usual.length,
-        picked: usual.filter((m) => qtyByKey.has(m.id)).length,
+        picked: usual.filter((m) => pickedIds.has(m.id)).length,
         icon: History,
       });
     }
@@ -185,7 +201,7 @@ export function ModelPicker({
       }
     }
     return opts;
-  }, [value.length, usual, showBrands, models.length, brands, pickedByBrand, qtyByKey]);
+  }, [value.length, usual, showBrands, models.length, brands, pickedByBrand, pickedIds]);
 
   // ---- the list -------------------------------------------------------------
   const q = query.trim();
@@ -194,7 +210,7 @@ export function ModelPicker({
       case "chosen":
         return value.map((r) => {
           const m = r.modelId ? byId.get(r.modelId) : undefined;
-          return { key: allocationRowKey(r), name: r.name, brand: m?.brand ?? null, model: m ?? null };
+          return { key: allocationRowKey(r), name: r.name, brand: m?.brand ?? null, model: m ?? null, color: r.color ?? null };
         });
       case "usual":
         return usual.map(modelItem);
@@ -209,7 +225,7 @@ export function ModelPicker({
     if (!q) return inView;
     if (current.kind === "chosen") {
       const n = normalizeModelText(q);
-      return inView.filter((it) => normalizeModelText(it.name).includes(n));
+      return inView.filter((it) => normalizeModelText(rowLabel(it)).includes(n));
     }
     const ranked = rankModels(
       inView.map((it) => it.model!),
@@ -247,12 +263,30 @@ export function ModelPicker({
   const full = value.length >= MAX_BREAKDOWN_ENTRIES;
 
   function add(item: Item) {
+    // A model sold by colour is added colour by colour: ADD shows its colours.
+    if (item.model && item.color === undefined && (colorsById[item.model.id]?.length ?? 0) > 0) {
+      hapticTap();
+      setOpenColors((prev) => {
+        const next = new Set(prev);
+        if (next.has(item.key)) next.delete(item.key);
+        else next.add(item.key);
+        return next;
+      });
+      return;
+    }
     if (disabled || full || qtyByKey.has(item.key)) return;
     const row: AllocationRow = item.model
       ? { modelId: item.model.id, name: item.model.name, qty: rules.min }
       : { modelId: null, custom: true, name: item.name, qty: rules.min };
     hapticSuccess();
     onChange([...value, row]);
+  }
+
+  function addColor(model: BrandedModel, color: string) {
+    const key = allocationRowKey({ modelId: model.id, name: model.name, color });
+    if (disabled || full || qtyByKey.has(key)) return;
+    hapticSuccess();
+    onChange([...value, { modelId: model.id, name: model.name, qty: rules.min, color }]);
   }
 
   function addTop() {
@@ -323,19 +357,53 @@ export function ModelPicker({
     current.kind === "brand" ? current.brand : current.kind === "usual" ? "Ordered before" : current.kind === "chosen" ? "Chosen" : "All brands";
 
   // ---- render ---------------------------------------------------------------
-  const row = (item: Item, showBrand: boolean) => (
-    <PickerRow
-      key={item.key}
-      item={item}
-      showBrand={showBrand}
-      qty={qtyByKey.get(item.key) ?? 0}
-      rules={rules}
-      disabled={disabled}
-      full={full}
-      onAdd={() => add(item)}
-      onQty={(n) => onChange(setRowQty(value, item.key, n))}
-    />
-  );
+  const row = (item: Item, showBrand: boolean) => {
+    const colors = item.model ? colorsById[item.model.id] ?? [] : [];
+    if (item.model && item.color === undefined && colors.length > 0) {
+      const model = item.model;
+      return (
+        <ColorModelRow
+          key={item.key}
+          item={item}
+          showBrand={showBrand}
+          colors={colors}
+          qtyOf={(c) => qtyByKey.get(allocationRowKey({ modelId: model.id, name: model.name, color: c })) ?? 0}
+          open={openColors.has(item.key)}
+          rules={rules}
+          disabled={disabled}
+          full={full}
+          onToggle={() => add(item)}
+          onAddColor={(c) => addColor(model, c)}
+          onQty={(c, n) =>
+            onChange(setRowQty(value, allocationRowKey({ modelId: model.id, name: model.name, color: c }), n))
+          }
+        />
+      );
+    }
+    // A chosen row of a colour model that still has no colour (a pasted line,
+    // or one from before the product was sold by colour): ask right here.
+    const pick =
+      item.model && item.color === null && colors.length > 0
+        ? (c: string) => onChange(setRowColor(value, item.key, c))
+        : undefined;
+    const rowData = value.find((r) => allocationRowKey(r) === item.key);
+    return (
+      <PickerRow
+        key={item.key}
+        item={item}
+        showBrand={showBrand}
+        qty={qtyByKey.get(item.key) ?? 0}
+        issueOverride={rowData && pick ? rowIssueText({ ...rowData, colors }, rules) : undefined}
+        colors={pick ? colors : undefined}
+        onPickColor={pick}
+        rules={rules}
+        disabled={disabled}
+        full={full}
+        onAdd={() => add(item)}
+        onQty={(n) => onChange(setRowQty(value, item.key, n))}
+      />
+    );
+  };
 
   return (
     <Dialog.Root open={open} onOpenChange={(o) => onOpenChange(o)}>
@@ -603,6 +671,9 @@ function PickerRow({
   item,
   showBrand,
   qty,
+  issueOverride,
+  colors,
+  onPickColor,
   rules,
   disabled,
   full,
@@ -612,6 +683,11 @@ function PickerRow({
   item: Item;
   showBrand: boolean;
   qty: number;
+  /** The row's own problem when it is more than the pack rule (no colour yet). */
+  issueOverride?: string | null;
+  /** Colours to pick from, when this chosen row still needs one. */
+  colors?: readonly string[];
+  onPickColor?: (color: string) => void;
   rules: PerModelRules;
   disabled: boolean;
   full: boolean;
@@ -619,7 +695,8 @@ function PickerRow({
   onQty: (qty: number) => void;
 }) {
   const chosen = qty > 0;
-  const issue = chosen ? perModelIssueText(qty, rules) : null;
+  const issue = chosen ? (issueOverride !== undefined ? issueOverride : perModelIssueText(qty, rules)) : null;
+  const label = rowLabel(item);
   const custom = !item.model;
   const issueId = issue ? `pick-issue-${item.key.replace(/[^\p{L}\p{N}_-]+/gu, "-")}` : undefined;
   return (
@@ -636,6 +713,12 @@ function PickerRow({
           {custom && !chosen ? <span className="text-muted-foreground">Add “</span> : null}
           {item.name}
           {custom && !chosen ? <span className="text-muted-foreground">”</span> : null}
+          {item.color ? (
+            <>
+              {" "}
+              <ColorTag color={item.color} className="align-middle text-[13px] font-normal text-muted-foreground" />
+            </>
+          ) : null}
         </p>
         {issue ? (
           <p id={issueId} className="mt-0.5 text-xs text-destructive">{issue}</p>
@@ -644,10 +727,13 @@ function PickerRow({
         ) : showBrand && item.brand ? (
           <p className="text-xs text-muted-foreground">{item.brand}</p>
         ) : null}
+        {colors && onPickColor ? (
+          <PickColorChips model={item.name} colors={colors} onPick={onPickColor} disabled={disabled} className="mt-1.5" />
+        ) : null}
       </div>
       {chosen ? (
         <ModelQtyStepper
-          name={item.name}
+          name={label}
           qty={qty}
           pack={rules.pack}
           onChange={onQty}
@@ -659,7 +745,7 @@ function PickerRow({
       ) : (
         <button
           type="button"
-          aria-label={`Add ${item.name}`}
+          aria-label={`Add ${label}`}
           disabled={disabled || full}
           onClick={onAdd}
           className="inline-flex h-9 min-w-[4.5rem] shrink-0 items-center justify-center gap-1 rounded-lg border border-primary bg-primary/[0.06] px-3 text-[13px] font-bold tracking-wide text-primary outline-none transition-[background-color,transform] duration-150 hover:bg-primary/10 focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-95 disabled:opacity-50 md:h-8"
@@ -668,6 +754,115 @@ function PickerRow({
           ADD
         </button>
       )}
+    </li>
+  );
+}
+
+/**
+ * A model sold by colour (camera rings): the model line, and under it one
+ * line per colour with its own ADD → stepper. ADD on the model line shows
+ * the colours; once any colour is picked they stay open.
+ */
+function ColorModelRow({
+  item,
+  showBrand,
+  colors,
+  qtyOf,
+  open,
+  rules,
+  disabled,
+  full,
+  onToggle,
+  onAddColor,
+  onQty,
+}: {
+  item: Item;
+  showBrand: boolean;
+  colors: readonly string[];
+  qtyOf: (color: string) => number;
+  open: boolean;
+  rules: PerModelRules;
+  disabled: boolean;
+  full: boolean;
+  onToggle: () => void;
+  onAddColor: (color: string) => void;
+  onQty: (color: string, qty: number) => void;
+}) {
+  const picked = colors.filter((c) => qtyOf(c) > 0).length;
+  const expanded = open || picked > 0;
+  const listId = `colors-${item.key.replace(/[^\p{L}\p{N}_-]+/gu, "-")}`;
+  return (
+    <li className={cn("border-b border-border/60 transition-colors", picked > 0 && "bg-primary/[0.06]")}>
+      <div className="flex min-h-14 items-center gap-3 px-4 py-2">
+        <span aria-hidden className={cn("h-8 w-1 shrink-0 rounded-full", picked > 0 ? "bg-primary" : "bg-transparent")} />
+        <div className="min-w-0 flex-1">
+          <p className={cn("text-[15px] leading-snug [overflow-wrap:anywhere]", picked > 0 && "font-semibold")}>{item.name}</p>
+          <p className="text-xs text-muted-foreground">
+            {showBrand && item.brand ? `${item.brand} · ` : ""}
+            {picked > 0 ? `${picked} of ${colors.length} colours chosen` : `${colors.length} ${colors.length === 1 ? "colour" : "colours"}`}
+          </p>
+        </div>
+        {picked > 0 ? null : (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={listId}
+            aria-label={expanded ? `Hide colours for ${item.name}` : `Add ${item.name} — choose colours`}
+            disabled={disabled}
+            onClick={onToggle}
+            className={cn(
+              "inline-flex h-9 min-w-[4.5rem] shrink-0 items-center justify-center gap-1 rounded-lg border px-3 text-[13px] font-bold tracking-wide outline-none transition-[background-color,transform] duration-150 focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-95 disabled:opacity-50 md:h-8",
+              expanded
+                ? "border-border bg-muted text-foreground hover:bg-muted/70"
+                : "border-primary bg-primary/[0.06] text-primary hover:bg-primary/10",
+            )}
+          >
+            {expanded ? "HIDE" : "ADD"}
+            {expanded ? <ChevronUp aria-hidden className="size-3.5" /> : <ChevronDown aria-hidden className="size-3.5" />}
+          </button>
+        )}
+      </div>
+      {expanded ? (
+        <ul id={listId} aria-label={`${item.name} colours`} className="pb-1.5">
+          {colors.map((c) => {
+            const qty = qtyOf(c);
+            const issue = qty > 0 ? perModelIssueText(qty, rules) : null;
+            const name = `${item.name} ${c}`;
+            const issueId = issue ? `${listId}-${colorKey(c).replace(/[^\p{L}\p{N}_-]+/gu, "-")}-issue` : undefined;
+            return (
+              <li key={c} className="flex min-h-12 items-center gap-2.5 py-1 pr-4 pl-12">
+                <ColorDot color={c} className="size-4" />
+                <div className="min-w-0 flex-1">
+                  <p className={cn("text-[14px] leading-snug", qty > 0 && "font-semibold")}>{c}</p>
+                  {issue ? <p id={issueId} className="text-xs text-destructive">{issue}</p> : null}
+                </div>
+                {qty > 0 ? (
+                  <ModelQtyStepper
+                    name={name}
+                    qty={qty}
+                    pack={rules.pack}
+                    onChange={(n) => onQty(c, n)}
+                    disabled={disabled}
+                    invalid={Boolean(issue)}
+                    describedBy={issueId}
+                    variant="solid"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    aria-label={`Add ${name}`}
+                    disabled={disabled || full}
+                    onClick={() => onAddColor(c)}
+                    className="inline-flex h-9 min-w-[4.5rem] shrink-0 items-center justify-center rounded-lg border border-primary bg-primary/[0.06] px-3 text-[13px] font-bold tracking-wide text-primary outline-none transition-[background-color,transform] duration-150 hover:bg-primary/10 focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-95 disabled:opacity-50 md:h-8"
+                  >
+                    ADD
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
     </li>
   );
 }

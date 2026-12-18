@@ -211,6 +211,19 @@ function paiseToInput(paise: number | null | undefined): string {
     : `${rupees}.${String(fraction).padStart(2, "0")}`;
 }
 
+/** The colours of the listed models only, or null when none are set. */
+function pickColors(
+  colors: Record<string, string[]>,
+  models: readonly AllocationModelRef[],
+): Record<string, string[]> | null {
+  const out: Record<string, string[]> = {};
+  for (const m of models) {
+    const list = colors[m.id];
+    if (list && list.length > 0) out[m.id] = list;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 function buildInitialState(product?: EditorProduct): FormState {
   return {
     categoryId: product?.categoryId ?? "",
@@ -295,6 +308,10 @@ export function ProductEditorForm({
   const [allocationModels, setAllocationModels] = React.useState<
     AllocationModelRef[]
   >(initialAllocationModels);
+  // Colours per model, for products sold in colours (camera rings).
+  const [allocationColors, setAllocationColors] = React.useState<
+    Record<string, string[]>
+  >(() => initialAllocation?.colors ?? {});
   const [pending, setPending] = React.useState(false);
   const [fieldError, setFieldError] = React.useState<string | null>(null);
 
@@ -414,6 +431,11 @@ export function ProductEditorForm({
             kind: "DEVICE_MODEL" as const,
             required: true,
             modelIds: allocationModels.map((m) => m.id),
+            // Not edited here — keep whatever the stored config already had.
+            minPerModel: initialAllocation?.minPerModel ?? null,
+            packMultiple: initialAllocation?.packMultiple ?? null,
+            // Only the listed models' colours (a removed model's go with it).
+            colors: pickColors(allocationColors, allocationModels),
           }
         : null,
       stockStatus: state.stockStatus,
@@ -906,6 +928,8 @@ export function ProductEditorForm({
             onEnabledChange={setAllocationOn}
             models={allocationModels}
             onModelsChange={setAllocationModels}
+            colors={allocationColors}
+            onColorsChange={setAllocationColors}
             disabled={pending}
           />
         </Section>
