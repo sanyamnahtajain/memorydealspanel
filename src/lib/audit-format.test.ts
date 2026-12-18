@@ -28,6 +28,14 @@ describe("humanizeAction", () => {
     expect(humanizeAction("product.frobnicate")).toBe("Frobnicate product");
   });
 
+  it("says access-board actions as plain sentences", () => {
+    expect(humanizeAction("access.autoExtend")).toBe("Auto-extended access");
+    expect(humanizeAction("access.snooze")).toBe("Moved a request to Later");
+    expect(humanizeAction("access.unsnooze")).toBe("Brought a request back from Later");
+    expect(humanizeAction("access.renewalRequest")).toBe("Asked to renew access");
+    expect(humanizeAction("access.bulkReject")).toBe("Rejected access");
+  });
+
   it("does not throw on empty or nullish input", () => {
     expect(humanizeAction("")).toBe("Made a change");
     // @ts-expect-error — runtime robustness check
@@ -46,6 +54,22 @@ describe("summarizeDiff", () => {
     expect(summarizeDiff({ expiresAt: "2026-12-23T00:00:00.000Z", review: "watch" })).toBe(
       "until 2026-12-23 · approved again, no order after last time",
     );
+  });
+
+  it("says an access-date change in words, not field names", () => {
+    expect(
+      summarizeDiff({
+        orderNumber: "MD-1042",
+        previousExpiresAt: "2026-12-18T10:00:00.000Z",
+        expiresAt: "2027-01-17T10:00:00.000Z",
+      }),
+    ).toBe("Order MD-1042 · access 18 Dec → 17 Jan");
+    expect(summarizeDiff({ expiresAt: "9999-12-31T00:00:00.000Z" })).toBe("access till no expiry");
+    expect(summarizeDiff({ previousExpiresAt: "2026-12-18T20:00:00.000Z", expiresAt: "bad" })).toBe(
+      "access was till 19 Dec",
+    );
+    // Unreadable dates fall through to the old field-name list.
+    expect(summarizeDiff({ expiresAt: "", grantId: "x" })).toBe("expiresAt → ");
   });
 
   it("lists changed field names", () => {

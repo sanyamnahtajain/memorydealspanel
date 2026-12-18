@@ -907,26 +907,28 @@ function SwipeCard({
         )}
 
         {interactive && (
-          <div className="mt-3 flex gap-2">
+          // Buttons size to their words and share the spare width. "Later" is
+          // icon-only on phones so "Approve again" / "Approve anyway" fit next
+          // to Reject; on a very narrow phone Approve wraps to its own full
+          // line instead of being cut off.
+          <div className="mt-3 flex flex-wrap gap-2">
             <Button
               variant="destructive"
-              className={cn("min-w-0 flex-1", act.rejectClassName)}
+              className={cn("flex-auto", act.rejectClassName)}
               onClick={onReject}
             >
               <XIcon aria-hidden /> Reject
             </Button>
-            {/* Icon-only on a 320px phone so Reject and Approve keep their
-                words; the label (and aria-label) say what it does. */}
             <Button
               variant="outline"
-              className="shrink-0 min-[360px]:flex-1"
+              className="shrink-0 min-[440px]:flex-auto"
               onClick={onSnooze}
               aria-label="Skip for now — review later"
             >
               <ClockIcon aria-hidden />
-              <span className="hidden min-[360px]:inline">Later</span>
+              <span className="hidden min-[440px]:inline">Later</span>
             </Button>
-            <Button className="min-w-0 flex-1" variant={act.approveVariant} onClick={onApprove}>
+            <Button className="flex-auto" variant={act.approveVariant} onClick={onApprove}>
               {act.ApproveIcon ? <act.ApproveIcon aria-hidden /> : <CheckIcon aria-hidden />}
               {act.approveLabel}
             </Button>

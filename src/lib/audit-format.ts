@@ -55,6 +55,16 @@ const VERB_LABELS: Record<string, string> = {
   register: "Registered",
   attach: "Added image to",
   setprimary: "Set primary image on",
+  autoextend: "Auto-extended",
+  bulkreject: "Rejected",
+  retractextension: "Undid extension of",
+};
+
+/** Whole actions whose sentence doesn't fit the "verb + noun" pattern. */
+const ACTION_SENTENCES: Record<string, string> = {
+  "access.snooze": "Moved a request to Later",
+  "access.unsnooze": "Brought a request back from Later",
+  "access.renewalrequest": "Asked to renew access",
 };
 
 /**
@@ -105,6 +115,9 @@ export function humanizeAction(action: string): string {
   const raw = (action ?? "").trim();
   if (!raw) return "Made a change";
 
+  const sentence = ACTION_SENTENCES[raw.toLowerCase()];
+  if (sentence) return sentence;
+
   const segments = raw.split(".");
   const verbKey = segments[segments.length - 1].toLowerCase();
   const entityKey = segments.length > 1 ? segments[0].toLowerCase() : "";
@@ -131,6 +144,21 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
     !Array.isArray(value) &&
     !(value instanceof Date)
   );
+}
+
+const ACCESS_DATE = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric",
+  month: "short",
+  timeZone: "Asia/Kolkata",
+});
+
+/** "17 Jan" (IST) for an ISO date; "no expiry" for the far-future sentinel; "" if unreadable. */
+function formatAccessDate(value: unknown): string {
+  if (typeof value !== "string" || !value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  if (d.getUTCFullYear() >= 9999) return "no expiry";
+  return ACCESS_DATE.format(d);
 }
 
 /** Renders a scalar diff value compactly for the "field → value" form. */
@@ -188,6 +216,21 @@ export function summarizeDiff(diff: unknown): string {
       parts.push(`“${diff.overrideReason}”`);
     }
     return parts.join(" · ");
+  }
+
+  // 0b. An access-date change (auto-extend on order, manual extend, retract):
+  //     "Order MD-1042 · access 18 Dec → 17 Jan" instead of field names.
+  if (typeof diff.expiresAt === "string" || typeof diff.previousExpiresAt === "string") {
+    const parts: string[] = [];
+    if (typeof diff.orderNumber === "string" && diff.orderNumber) {
+      parts.push(`Order ${diff.orderNumber}`);
+    }
+    const prev = formatAccessDate(diff.previousExpiresAt);
+    const next = formatAccessDate(diff.expiresAt);
+    if (prev && next) parts.push(`access ${prev} → ${next}`);
+    else if (next) parts.push(`access till ${next}`);
+    else if (prev) parts.push(`access was till ${prev}`);
+    if (parts.length > 0) return parts.join(" · ");
   }
 
   // 1. Explicit changed-field list.
