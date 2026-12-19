@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { brandName, catalogLabel, titleCase } from "./display-case";
+import { brandName, catalogLabel, titleCase, isPlaceholderBrand } from "./display-case";
 
 describe("titleCase", () => {
   it("normalises ALL CAPS, lower case and Title Case to one treatment", () => {
@@ -92,5 +92,12 @@ describe("catalogLabel", () => {
     expect(catalogLabel("WIRELESS CHARGERS")).toBe("Wireless Chargers");
     expect(catalogLabel("Top pick shelf")).toBe("Top pick shelf");
     expect(catalogLabel("CAR MOBILE  HOLDER")).toBe("Car Mobile Holder");
+  });
+});
+
+describe("isPlaceholderBrand", () => {
+  it("spots the no-brand bucket and leaves real brands alone", () => {
+    for (const b of ["Other", "OTHER", " others "]) expect(isPlaceholderBrand(b)).toBe(true);
+    for (const b of ["boAt", "Otherside", "", null, undefined]) expect(isPlaceholderBrand(b)).toBe(false);
   });
 });

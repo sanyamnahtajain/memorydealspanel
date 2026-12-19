@@ -8,8 +8,8 @@ import { limit } from "@/server/security/ratelimit";
 import { PERMISSIONS } from "@/lib/permissions";
 import { objectIdSchema } from "@/lib/schemas/shared";
 import { plural, shortIstDate } from "@/lib/access-board";
-import { DAILY_TARGETS, OFFER_AUDIENCES, OFFER_DAYS, messageProblem } from "@/lib/access-offer";
-import { endOffer, openNextShops, startOffer, updateOfferMessage, type OfferInfo } from "@/server/services/access-offer";
+import { DAILY_TARGETS, OFFER_AUDIENCES, OFFER_DAYS } from "@/lib/access-offer";
+import { endOffer, openNextShops, startOffer, type OfferInfo } from "@/server/services/access-offer";
 import { adminAction, type ActionResult } from "./admin-action";
 
 /**
@@ -36,18 +36,9 @@ const audit = (adminId: string, action: string, offer: OfferInfo, what: string) 
 const openedText = (offer: OfferInfo, opened: number) =>
   `${plural(opened, "shop")} open till ${shortIstDate(new Date(offer.endsAt))}`;
 
-const messageSchema = z
-  .string()
-  .trim()
-  .superRefine((text, ctx) => {
-    const problem = messageProblem(text);
-    if (problem) ctx.addIssue({ code: "custom", message: problem });
-  });
-
 const startSchema = z.object({
   name: z.string().trim().min(3, "Give the offer a name.").max(40, "Keep the name under 40 characters."),
   audience: z.enum(OFFER_AUDIENCES),
-  message: messageSchema,
   dailyTarget: z.number().int().min(1).max(Math.max(...DAILY_TARGETS)),
   daysEach: z.number().int().min(1).max(Math.max(...OFFER_DAYS)),
 });
@@ -71,15 +62,6 @@ export async function openNextShopsAction(input: { id: string }): Promise<Action
     await audit(admin.adminId, "access.offerOpen", offer, openedText(offer, opened));
     revalidate();
     return { ok: true, id: offer.id, opened };
-  });
-}
-
-/** Wording only, so anyone who messages shops may change it. */
-export async function updateOfferMessageAction(input: { id: string; message: string }): Promise<ActionResult> {
-  return adminAction("access-offer", PERMISSIONS.CUSTOMERS_VIEW, async () => {
-    await updateOfferMessage(objectIdSchema.parse(input.id), messageSchema.parse(input.message));
-    revalidatePath("/admin/access/offer");
-    return { ok: true };
   });
 }
 

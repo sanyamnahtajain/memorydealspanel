@@ -10,7 +10,7 @@ import { cleanup, render } from "@testing-library/react";
 import { NO_SEASON, type Season } from "@/lib/seasonal";
 import { AdminSeasonScope, SeasonProvider } from "./SeasonProvider";
 import { Snowfall } from "./Snowfall";
-import { FairyLights, LogoWinterDecor, SnowDrift, WinterScene } from "./WinterDecor";
+import { FairyLights, FairyLightsRoom, LogoWinterDecor, SnowDrift, WinterScene } from "./WinterDecor";
 
 const WINTER: Season = { winter: true, snow: "light", christmas: true, admin: false, sounds: false };
 
@@ -40,6 +40,7 @@ const all = (
     <SnowDrift variant="pile" />
     <LogoWinterDecor />
     <FairyLights />
+    <FairyLightsRoom />
     <WinterScene />
   </>
 );

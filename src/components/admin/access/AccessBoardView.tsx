@@ -20,6 +20,7 @@ import {
   type AccessView,
   type ContactFilter,
 } from "@/lib/access-board";
+import { accessMessage, type MessageKit } from "@/lib/message-templates";
 import { copyAccessListAction } from "@/server/actions/access-board";
 
 import { CountTabs } from "./CountTabs";
@@ -41,6 +42,8 @@ export interface AccessBoardViewProps {
   pageCount: number;
   total: number;
   pageSize: number;
+  /** Texts for the WhatsApp buttons. */
+  kit: MessageKit;
   /** Server-captured "now" (epoch ms), so texts match the server render. */
   now: number;
 }
@@ -50,6 +53,7 @@ const EMPTY_TITLE: Record<AccessView, string> = {
   tomorrow: "No access ends tomorrow",
   week: "No access ends this week",
   due: "No follow-ups due",
+  carts: "No carts are waiting",
   winback: "No past buyers to win back",
   lapsed: "No shop lapsed in the last 7 days",
   active: "No shop can see prices right now",
@@ -193,7 +197,7 @@ export function AccessBoardView(props: AccessBoardViewProps) {
           description={contact === "not-contacted" && !search ? "Everyone here was contacted in the last 7 days." : undefined}
         />
       ) : (
-        <ShopList rows={rows} now={at} showDue={view === "due"} />
+        <ShopList rows={rows} now={at} showDue={view === "due"} message={(e, now) => accessMessage(props.kit, e, now)} />
       )}
 
       {pageCount > 1 ? <Pager page={page} pageCount={pageCount} total={total} pageSize={pageSize} /> : null}

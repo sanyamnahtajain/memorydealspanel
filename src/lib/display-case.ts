@@ -142,6 +142,14 @@ export function brandName(input: string | null | undefined): string {
 }
 
 /**
+ * "Other" is the catalogue's bucket for products without a brand. It is not a
+ * brand, so cards leave the line empty instead of printing it as one.
+ */
+export function isPlaceholderBrand(input: string | null | undefined): boolean {
+  return /^(others?|unbranded|no brand)$/i.test(input?.trim() ?? "");
+}
+
+/**
  * A catalogue label as the owner typed it, unless it was typed in ALL CAPS
  * ("WIRELESS CHARGERS"), which reads as shouting in a narrow rail — that is
  * title-cased. Any lowercase letter means the casing was deliberate.

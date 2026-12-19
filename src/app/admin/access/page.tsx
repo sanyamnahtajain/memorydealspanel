@@ -8,6 +8,7 @@ import { PERMISSIONS } from "@/lib/permissions";
 import { AdminShell } from "@/components/shell/AdminShell";
 import { PageHeader } from "@/components/common";
 import { getAccessBoardCounts, getAccessBoardPage } from "@/server/services/access-board";
+import { getMessageKit } from "@/server/services/message-templates";
 import { getLiveOffer } from "@/server/services/access-offer";
 import { ACCESS_PAGE_SIZE, parseAccessView, parseContactFilter } from "@/lib/access-board";
 import { AccessBoardView } from "@/components/admin/access/AccessBoardView";
@@ -41,11 +42,12 @@ export default async function AdminAccessPage({
   const page = Number.isFinite(pageNum) && pageNum > 0 ? Math.trunc(pageNum) : 1;
 
   const now = new Date();
-  const [list, counts, offer, canManage] = await Promise.all([
+  const [list, counts, offer, canManage, kit] = await Promise.all([
     getAccessBoardPage({ view, contact, search, page, pageSize: ACCESS_PAGE_SIZE }, now),
     getAccessBoardCounts(now),
     getLiveOffer(now),
     can(viewer, PERMISSIONS.CUSTOMERS_APPROVE),
+    getMessageKit(),
   ]);
 
   return (
@@ -86,6 +88,7 @@ export default async function AdminAccessPage({
           pageCount={list.pageCount}
           total={list.total}
           pageSize={list.pageSize}
+          kit={kit}
           now={now.getTime()}
         />
       </div>

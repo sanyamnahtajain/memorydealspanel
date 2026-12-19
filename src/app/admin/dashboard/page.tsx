@@ -9,12 +9,14 @@ import {
   Inbox,
   PackageX,
   ShoppingBag,
+  ShoppingCart,
   UserCheck,
   Users,
 } from "lucide-react";
 
 import { prisma } from "@/server/db";
-import { getEndingSoonSummary } from "@/server/services/access-board";
+import { compactRupees } from "@/lib/access-board";
+import { getCartsWaiting, getEndingSoonSummary } from "@/server/services/access-board";
 import { resolveViewer } from "@/server/auth/viewer";
 import { isAdmin } from "@/server/types/viewer";
 import { AdminShell } from "@/components/shell/AdminShell";
@@ -92,7 +94,7 @@ export default async function AdminDashboardPage({
   // Cheap, unstreamed: the counts that mean work today. They power the
   // Requests nav badge and the "needs attention" strip, so they are read
   // before anything streams.
-  const [pendingRequestCount, toConfirmCount, outOfStockCount, endingSoon] =
+  const [pendingRequestCount, toConfirmCount, outOfStockCount, endingSoon, carts] =
     await Promise.all([
       prisma.accessRequest.count({ where: { status: "PENDING" } }),
       prisma.order.count({ where: { status: "PLACED" } }),
@@ -100,6 +102,7 @@ export default async function AdminDashboardPage({
         where: { deletedAt: null, status: "ACTIVE", stockStatus: "OUT_OF_STOCK" },
       }),
       loadEndingSoon(),
+      getCartsWaiting(),
     ]);
 
   const attention: AttentionItem[] = [
@@ -118,6 +121,14 @@ export default async function AdminDashboardPage({
       href: "/admin/orders?status=PLACED",
       icon: <ShoppingBag aria-hidden />,
       urgent: toConfirmCount > 0,
+    },
+    {
+      key: "carts",
+      label: `in ${fmt(carts.shops)} ${carts.shops === 1 ? "cart" : "carts"} waiting`,
+      value: compactRupees(carts.valuePaise),
+      href: "/admin/access?view=carts",
+      icon: <ShoppingCart aria-hidden />,
+      urgent: false,
     },
     {
       key: "stock",

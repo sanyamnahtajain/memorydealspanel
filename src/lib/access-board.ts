@@ -1,12 +1,10 @@
-import { AUTO_RENEW_ON_ORDER, CONTACT } from "@/lib/constants";
-
 /**
  * Shop access board — the team's daily follow-up list: which shops can see
  * prices, whose access ends today / tomorrow / this week, who lapsed, which
  * past buyers to win back, and which follow-ups are due.
  *
  * This module is PURE (no DB, no clock): the IST day windows each list is cut
- * from, the WhatsApp / copy texts, and the follow-up labels. The server
+ * from, the copy texts, and the follow-up labels. The server
  * service turns the windows into one MongoDB aggregation, so lists stay fast
  * however many shops and orders there are.
  */
@@ -15,7 +13,7 @@ import { AUTO_RENEW_ON_ORDER, CONTACT } from "@/lib/constants";
 /* Views                                                               */
 /* ------------------------------------------------------------------ */
 
-export const ACCESS_VIEWS = ["today", "tomorrow", "week", "due", "winback", "lapsed", "active"] as const;
+export const ACCESS_VIEWS = ["today", "tomorrow", "week", "due", "carts", "winback", "lapsed", "active"] as const;
 export type AccessView = (typeof ACCESS_VIEWS)[number];
 
 export const DEFAULT_ACCESS_VIEW: AccessView = "tomorrow";
@@ -29,6 +27,7 @@ export const VIEW_LABEL: Record<AccessView, string> = {
   tomorrow: "Ends tomorrow",
   week: "This week",
   due: "Follow-ups due",
+  carts: "Carts waiting",
   winback: "Win back",
   lapsed: "Recently lapsed",
   active: "All active",
@@ -89,6 +88,7 @@ export function viewWindow(
       return { from: istDayStart(now, -LAPSED_LOOKBACK_DAYS), to: now, includeNever: false };
     case "winback":
       return { from: null, to: now, includeNever: false };
+    case "carts":
     case "active":
       return { from: now, to: null, includeNever: true };
   }
@@ -164,6 +164,17 @@ export interface CartSummary {
   updatedAt: string;
 }
 
+/** One line of a shop's cart, as the team sees it. */
+export interface CartLineInfo {
+  id: string;
+  name: string;
+  variant: string | null;
+  quantity: number;
+  valuePaise: number;
+  /** Why the shop can't order this line now; null = it can. */
+  problem: string | null;
+}
+
 export interface AccessBoardEntry {
   customerId: string;
   businessName: string;
@@ -205,41 +216,6 @@ export function istDaysUntil(at: Date, now: Date): number {
   return Math.round((istDayStart(at).getTime() - istDayStart(now).getTime()) / DAY_MS);
 }
 
-/** "today" / "tomorrow (19 Dec)" / "on 22 Dec". */
-export function endsPhrase(at: Date, now: Date): string {
-  const days = istDaysUntil(at, now);
-  if (days <= 0) return "today";
-  if (days === 1) return `tomorrow (${shortIstDate(at)})`;
-  return `on ${shortIstDate(at)}`;
-}
-
-/**
- * The WhatsApp message for one shop, in plain English: ending soon → the
- * order-renews-access rule; ended → the renew link; never-expiring → a
- * new-stock nudge.
- */
-export function reminderMessage(entry: Pick<AccessBoardEntry, "contactName" | "expiresAt">, now: Date): string {
-  const name = entry.contactName.trim() || "there";
-  const site = CONTACT.website;
-  if (!entry.expiresAt) {
-    return [`Hello ${name},`, `New stock is live on The Memory Deals. Take a look: ${site}`].join("\n");
-  }
-  const at = new Date(entry.expiresAt);
-  if (at.getTime() <= now.getTime()) {
-    return [
-      `Hello ${name},`,
-      `Your wholesale price access on The Memory Deals ended on ${shortIstDate(at)}.`,
-      `Renew it here to see prices and order again: ${site}/account/renew`,
-    ].join("\n");
-  }
-  return [
-    `Hello ${name},`,
-    `Your wholesale price access on The Memory Deals ends ${endsPhrase(at, now)}.`,
-    `Place an order before then and your access is extended by ${AUTO_RENEW_ON_ORDER.EXTEND_DAYS} days automatically.`,
-    site,
-  ].join("\n");
-}
-
 /** Heading for a view, with the date where it helps. */
 export function viewTitle(view: AccessView, now: Date): string {
   switch (view) {
@@ -255,6 +231,8 @@ export function viewTitle(view: AccessView, now: Date): string {
       return "Past buyers whose access ended";
     case "lapsed":
       return `Access ended in the last ${LAPSED_LOOKBACK_DAYS} days`;
+    case "carts":
+      return "Can see prices, cart not ordered yet";
     case "active":
       return "Shops that can see prices now";
   }

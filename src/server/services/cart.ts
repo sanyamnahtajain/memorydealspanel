@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 
+import { refreshShopSummaryAfterResponse } from "@/server/services/shop-summary";
 import { prisma } from "@/server/db";
 import type { CustomerViewer, ViewerContext } from "@/server/types/viewer";
 import { canSeePrices } from "@/server/types/viewer";
@@ -1438,6 +1439,7 @@ export async function removeItem(
       variantId: ref.variantId ?? null,
     },
   });
+  await refreshShopSummaryAfterResponse(customerId);
   const [itemCount, lineCount] = await Promise.all([
     cartItemCount(customerId),
     cartLineCount(customerId),
@@ -1452,14 +1454,18 @@ export async function removeItem(
  */
 export async function clearCart(customerId: string): Promise<void> {
   await prisma.cartItem.deleteMany({ where: { customerId } });
+  await refreshShopSummaryAfterResponse(customerId);
 }
 
-/** Recompute the header counts after a mutation, in one round trip. */
+/** Recompute the header counts after a mutation, in one round trip. Every add
+ *  and quantity change ends here, so this is also where the team's view of the
+ *  cart (shop summary) is refreshed. */
 async function summarise(
   customerId: string,
   quantity: number,
   clamped: boolean,
 ): Promise<CartMutationResult> {
+  await refreshShopSummaryAfterResponse(customerId);
   const rows = await prisma.cartItem.findMany({
     where: { customerId },
     select: { quantity: true },

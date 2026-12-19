@@ -11,6 +11,7 @@ import {
   CONTACT_FILTERS,
   COPY_LIST_MAX,
   copyableList,
+  type CartLineInfo,
   type FollowUpSummary,
 } from "@/lib/access-board";
 import { followUpSchema, parseNextDate } from "@/lib/access-board-input";
@@ -19,6 +20,7 @@ import {
   listFollowUps,
   logFollowUp,
 } from "@/server/services/access-board";
+import { listCartLines } from "@/server/services/cart-summary";
 import { adminAction, type ActionResult } from "./admin-action";
 
 /**
@@ -60,6 +62,13 @@ export async function followUpHistoryAction(input: {
     const customerId = objectIdSchema.parse(input.customerId);
     return { ok: true, history: await listFollowUps(customerId) };
   });
+}
+
+export async function cartLinesAction(input: { customerId: string }): Promise<ActionResult<{ lines: CartLineInfo[] }>> {
+  return adminAction<{ lines: CartLineInfo[] }>("access-board", PERMISSIONS.CUSTOMERS_VIEW, async () => ({
+    ok: true,
+    lines: await listCartLines(objectIdSchema.parse(input.customerId)),
+  }));
 }
 
 const copySchema = z.object({

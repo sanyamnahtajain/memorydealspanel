@@ -54,6 +54,7 @@ import { AccessReviewNotice } from "@/components/admin/requests/AccessReview";
 import { RemoveAccessButton } from "@/components/admin/requests/RemoveAccessButton";
 import { OVERRIDE_REASON_MIN } from "@/lib/access-review";
 import { EntityAuditList } from "@/components/admin/audit/EntityAuditList";
+import { CustomerCart } from "@/components/admin/access/CustomerCart";
 import { CustomerFollowUps } from "@/components/admin/access/CustomerFollowUps";
 import {
   getCustomerProfileAction,
@@ -927,6 +928,8 @@ export function CustomerDetailModal({
           </>
         ) : null}
       </section>
+
+      <CustomerCart key={customer.id} customerId={customer.id} />
 
       {/* ---- Follow-ups (calls + WhatsApp reminders, shared with Shop access) ---- */}
       <CustomerFollowUps

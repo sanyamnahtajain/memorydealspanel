@@ -8,7 +8,6 @@ import {
   istDayStart,
   parseAccessView,
   parseContactFilter,
-  reminderMessage,
   viewWindow,
   type AccessBoardEntry,
 } from "./access-board";
@@ -61,28 +60,6 @@ describe("IST windows", () => {
     expect(parseAccessView("nope")).toBe("tomorrow");
     expect(parseAccessView("winback")).toBe("winback");
     expect(parseContactFilter("x")).toBe("all");
-  });
-});
-
-describe("reminderMessage — plain English", () => {
-  it("ending tomorrow: names the day and the order-renews-access rule", () => {
-    const msg = reminderMessage(entry({ expiresAt: ist("2026-12-19T12:00:00").toISOString() }), NOW);
-    expect(msg).toBe(
-      "Hello Ramesh,\nYour wholesale price access on The Memory Deals ends tomorrow (19 Dec).\nPlace an order before then and your access is extended by 30 days automatically.\nhttps://thememorydeals.com",
-    );
-  });
-
-  it("ending later today / on a date", () => {
-    expect(reminderMessage(entry({ expiresAt: ist("2026-12-18T22:00:00").toISOString() }), NOW)).toContain("ends today.");
-    expect(reminderMessage(entry({ expiresAt: ist("2026-12-23T10:00:00").toISOString() }), NOW)).toContain("ends on 23 Dec.");
-  });
-
-  it("ended: the renew link; never-expiring: a new-stock nudge; blank name stays polite", () => {
-    const ended = reminderMessage(entry({ expiresAt: ist("2026-12-15T12:00:00").toISOString() }), NOW);
-    expect(ended).toContain("ended on 15 Dec.");
-    expect(ended).toContain("https://thememorydeals.com/account/renew");
-    expect(reminderMessage(entry(), NOW)).toContain("New stock is live");
-    expect(reminderMessage(entry({ contactName: "  " }), NOW)).toMatch(/^Hello there,/);
   });
 });
 

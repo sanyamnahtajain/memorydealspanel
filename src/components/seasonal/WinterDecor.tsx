@@ -241,6 +241,17 @@ export function FairyLights({ className }: { className?: string }) {
   );
 }
 
+/**
+ * Room for the lights to hang in, below the header. Without it they cover the
+ * first line of the page (the "Prices open" strip). Same season and same
+ * breakpoint as the lights, so out of season the page is unchanged.
+ */
+export function FairyLightsRoom() {
+  const season = useSeason();
+  if (!season.winter || !season.christmas) return null;
+  return <div aria-hidden data-slot="fairy-lights-room" className="pointer-events-none hidden h-8 md:block" />;
+}
+
 /* ------------------------------------------------------------------ */
 /* Footer scene (desktop footer)                                       */
 /* ------------------------------------------------------------------ */

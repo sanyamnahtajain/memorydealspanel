@@ -1,14 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { OrderStatus } from "@prisma/client";
 
-import { ORDER_STATUS_LABEL } from "@/components/storefront/orders/order-status";
-import type { OrderTracking } from "@/lib/tracking";
 import {
   buildWhatsAppLink,
   enquiryMessageLines,
   normaliseWhatsAppNumber,
-  orderStatusMessageLines,
 } from "./whatsapp-link";
 
 describe("whatsapp-link (number-free builder)", () => {
@@ -40,73 +36,13 @@ describe("whatsapp-link (number-free builder)", () => {
   });
 });
 
-describe("orderStatusMessageLines (staff → customer)", () => {
-  const base = {
-    appName: "The Memory Deals",
-    contactName: "Rakesh",
-    orderNumber: "MD-1042",
-  };
-  const tracking: OrderTracking = {
-    courierName: "Bluedart",
-    trackingId: "AWB12345678",
-    url: "https://track.example.com/parcel?awb=AWB12345678&lang=en",
-  };
-  const allStatuses = Object.keys(ORDER_STATUS_LABEL) as OrderStatus[];
-
-  it.each(allStatuses)("%s: greets by name, carries the order number, signs off", (status) => {
-    const text = orderStatusMessageLines({ ...base, status }).join("\n");
-    expect(text).toContain("Namaste Rakesh");
-    expect(text).toContain("MD-1042");
-    expect(text).toContain("— The Memory Deals");
-    expect(text.length).toBeLessThan(300);
-  });
-
-  it("PROCESSING with tracking says the parcel is on the way, with courier + number + link", () => {
-    const lines = orderStatusMessageLines({ ...base, status: "PROCESSING", tracking });
-    const text = lines.join("\n");
-    expect(text).toContain("on the way");
-    expect(text).toContain("Sent with Bluedart.");
-    expect(text).toContain("Tracking number: AWB12345678");
-    expect(text).toContain("Track: https://track.example.com/parcel?awb=AWB12345678&lang=en");
-  });
-
-  it("omits the tracking sentences cleanly when there is no tracking", () => {
-    const text = orderStatusMessageLines({ ...base, status: "PROCESSING" }).join("\n");
-    expect(text).toContain("will ship soon");
-    expect(text).not.toContain("Sent with");
-    expect(text).not.toContain("Tracking number");
-    expect(text).not.toContain("Track:");
-  });
-
-  it("skips absent tracking fields without leaving gaps", () => {
-    const text = orderStatusMessageLines({
-      ...base,
-      status: "FULFILLED",
-      tracking: { courierName: null, trackingId: "AWB9", url: null },
-    }).join("\n");
-    expect(text).toContain("Tracking number: AWB9");
-    expect(text).not.toContain("Sent with");
-    expect(text).not.toContain("Track:");
-    expect(text).not.toMatch(/\n\n/);
-  });
-
-  it("a cancelled order never carries tracking — it asks the buyer to call", () => {
-    const text = orderStatusMessageLines({ ...base, status: "CANCELLED", tracking }).join("\n");
-    expect(text).toContain("cancelled");
-    expect(text).toContain("call us");
-    expect(text).not.toContain("Track:");
-  });
-
-  it("the wa.me URL round-trips the message exactly (no raw & breakage)", () => {
-    const lines = orderStatusMessageLines({ ...base, status: "PROCESSING", tracking });
-    const href = buildWhatsAppLink("+91 98765 43210", lines);
-    const url = new URL(href);
+describe("buildWhatsAppLink", () => {
+  it("round-trips a message exactly, even with & inside a tracking link", () => {
+    const text = "Namaste Rakesh, your order MD-1042 is packed.\nTrack: https://track.example.com/parcel?awb=AWB1&lang=en";
+    const url = new URL(buildWhatsAppLink("+91 98765 43210", text.split("\n")));
     expect(url.origin + url.pathname).toBe("https://wa.me/919876543210");
-    // The raw href must not leak an unencoded '&' from the tracking URL into
-    // the query string — 'text' must be the ONLY parameter…
     expect([...url.searchParams.keys()]).toEqual(["text"]);
-    // …and it must decode back to the exact message, tracking link intact.
-    expect(url.searchParams.get("text")).toBe(lines.join("\n"));
+    expect(url.searchParams.get("text")).toBe(text);
   });
 });
 

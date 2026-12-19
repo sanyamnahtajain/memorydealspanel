@@ -16,7 +16,7 @@ import { useReelsAvailable } from "@/components/storefront/reels/ReelsAvailabili
 import { IndependenceBadge } from "@/components/brand/IndependenceBadge"
 import { Snowfall } from "@/components/seasonal/Snowfall"
 import { SantaParade } from "@/components/seasonal/SantaParade"
-import { FairyLights, SnowDrift } from "@/components/seasonal/WinterDecor"
+import { FairyLights, FairyLightsRoom, SnowDrift } from "@/components/seasonal/WinterDecor"
 import { StorefrontFooter } from "@/components/shell/StorefrontFooter"
 import { AccessStatusBanner } from "@/components/access/AccessStatusBanner"
 import { TrustStrip } from "@/components/access/TrustStrip"
@@ -396,6 +396,8 @@ export function StorefrontShell({
           />
         </div>
       </header>
+
+      <FairyLightsRoom />
 
       {/* ——— Access status strip (renders nothing for anon/active) ——— */}
       <AccessStatusBanner />

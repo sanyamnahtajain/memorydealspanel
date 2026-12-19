@@ -17,7 +17,6 @@ import {
   istDayStart,
   lastOrderLabel,
   plural,
-  reminderMessage,
   shortIstDate,
   type AccessBoardEntry,
   type FollowUpSummary,
@@ -39,15 +38,15 @@ export function ShopList({
   rows: serverRows,
   now,
   showDue = false,
-  message = reminderMessage,
+  message,
   steps,
 }: {
   rows: AccessBoardEntry[];
   now: Date;
   /** Show the planned contact date as a "due" badge even when it isn't today. */
   showDue?: boolean;
-  /** The WhatsApp text for a shop. Default: the access reminder. */
-  message?: (entry: AccessBoardEntry, now: Date) => string;
+  /** The WhatsApp text for a shop. */
+  message: (entry: AccessBoardEntry, now: Date) => string;
   /** Offer only: steps done per shop. Shows Message / Call / Group ticks. */
   steps?: Record<string, OfferStep[]>;
 }) {

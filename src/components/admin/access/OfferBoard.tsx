@@ -12,18 +12,17 @@ import {
   OFFER_GOAL_PERCENT,
   OFFER_TABS,
   OFFER_TAB_LABEL,
-  fillOfferMessage,
   offerClosesAt,
   percent,
-  type StoreFacts,
   type OfferTab,
 } from "@/lib/access-offer";
+import { accessMessage, offerMessage } from "@/lib/message-templates";
 import { endOfferAction, openNextShopsAction } from "@/server/actions/access-offer";
 import type { OfferFeedback, OfferInfo, OfferPage, OfferProgress } from "@/server/services/access-offer";
 
 import { CountTabs } from "./CountTabs";
 import { OfferFeedbackList } from "./OfferFeedbackList";
-import { OfferMessageSheet } from "./OfferMessageSheet";
+import { OfferMessages } from "./OfferMessages";
 import { ShopList } from "./ShopList";
 
 /**
@@ -36,7 +35,7 @@ export function OfferBoard({
   tab,
   shops,
   feedback,
-  facts,
+  messages,
   now,
   canManage,
 }: {
@@ -46,7 +45,7 @@ export function OfferBoard({
   /** The open tab's shops; null on "What shops say". */
   shops: OfferPage | null;
   feedback: OfferFeedback;
-  facts: StoreFacts;
+  messages: Omit<React.ComponentProps<typeof OfferMessages>, "audience">;
   now: number;
   canManage: boolean;
 }) {
@@ -94,7 +93,6 @@ export function OfferBoard({
             </p>
           </div>
           <div className="flex gap-2">
-          {offer.live ? <OfferMessageSheet offer={offer} facts={facts} now={at} /> : null}
           {offer.live && canManage ? (
             <ConfirmSheet
               destructive
@@ -161,12 +159,15 @@ export function OfferBoard({
           rows={shops.rows}
           now={at}
           steps={shops.steps ?? undefined}
-          message={shops.steps && offer.live ? (e, now) => fillOfferMessage(offer.message, e, facts, now) : undefined}
+          message={(e, now) =>
+            shops.steps && offer.live ? offerMessage(messages.kit, e, now) : accessMessage(messages.kit, e, now)
+          }
         />
       )}
       {shops && shops.pageCount > 1 ? (
         <Pager page={shops.page} pageCount={shops.pageCount} total={shops.total} pageSize={shops.pageSize} />
       ) : null}
+      {offer.live ? <OfferMessages audience={offer.audience} {...messages} /> : null}
     </div>
   );
 }

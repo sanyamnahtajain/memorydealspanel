@@ -19,26 +19,23 @@ import {
   DEFAULT_OFFER_DAYS,
   OFFER_AUDIENCES,
   OFFER_DAYS,
-  defaultOfferMessage,
-  messageProblem,
   offerPlan,
   type OfferAudience,
-  type StoreFacts,
 } from "@/lib/access-offer";
 import { startOfferAction } from "@/server/actions/access-offer";
 import type { OfferAudiencePreview } from "@/server/services/access-offer";
 
-import { OfferMessageField } from "./OfferMessageField";
+import { OfferMessages } from "./OfferMessages";
 
 /** Start a price offer: who, how many a day, how long each, then open day one. */
 export function OfferSetup({
   previews,
-  facts,
+  messages,
   defaultName,
   now,
 }: {
   previews: Record<OfferAudience, OfferAudiencePreview>;
-  facts: StoreFacts;
+  messages: Omit<React.ComponentProps<typeof OfferMessages>, "audience">;
   defaultName: string;
   now: number;
 }) {
@@ -49,21 +46,13 @@ export function OfferSetup({
   const [days, setDays] = React.useState<(typeof OFFER_DAYS)[number]>(DEFAULT_OFFER_DAYS);
   const [perDay, setPerDay] = React.useState<(typeof DAILY_TARGETS)[number]>(DEFAULT_DAILY_TARGET);
 
-  const [message, setMessage] = React.useState(() => defaultOfferMessage("PAST_BUYERS"));
-
   const p = previews[audience];
   const plan = offerPlan(p.shops, perDay, days, at);
   const first = Math.min(p.shops, perDay);
-  const ready = p.shops > 0 && name.trim().length >= 3 && !messageProblem(message);
-
-  function pickAudience(next: OfferAudience) {
-    // The starting text differs per group; never touch text someone has edited.
-    if (message === defaultOfferMessage(audience)) setMessage(defaultOfferMessage(next));
-    setAudience(next);
-  }
+  const ready = p.shops > 0 && name.trim().length >= 3;
 
   async function open() {
-    const r = await startOfferAction({ name, audience, message, dailyTarget: perDay, daysEach: days }).catch(() => null);
+    const r = await startOfferAction({ name, audience, dailyTarget: perDay, daysEach: days }).catch(() => null);
     if (!r || !r.ok) {
       toast.error(r ? r.error : "No connection. Please try again.");
       throw new Error("not opened");
@@ -90,7 +79,7 @@ export function OfferSetup({
                 type="button"
                 role="radio"
                 aria-checked={on}
-                onClick={() => pickAudience(a)}
+                onClick={() => setAudience(a)}
                 className={cn(
                   "rounded-xl border p-3 text-left outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
                   on ? "border-primary bg-primary/5" : "border-border bg-background hover:bg-muted",
@@ -150,7 +139,7 @@ export function OfferSetup({
         </p>
       ) : null}
 
-      <OfferMessageField value={message} onChange={setMessage} facts={facts} closesAt={plan.firstCloses} now={at} />
+      <OfferMessages audience={audience} {...messages} />
 
       <ConfirmSheet
         title={`Open prices for ${plural(first, "shop")} now?`}

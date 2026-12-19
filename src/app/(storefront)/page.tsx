@@ -82,18 +82,19 @@ async function computeHomeData(): Promise<HomeData> {
       listActive(),
       listActivePublicBrands(),
       listForViewer(ANON_VIEWER, { take: FEATURED_LIMIT }),
-      bestSellerProductIds(BEST_SELLER_LIMIT),
+      bestSellerProductIds(BEST_SELLER_LIMIT * 2),
       // Global and price-free. Fails to an empty list rather than throwing.
       listLiveBanners("HOME_HERO"),
     ]);
 
   // Best sellers — the shop's recency-weighted top movers, resolved through
-  // the gated DAL read (ranking preserved, hidden products drop out). The
+  // the gated DAL read (ranking preserved, hidden products drop out — which is
+  // why twice as many are ranked: the shelf must still fill its rows). The
   // ranking is GLOBAL (built from all orders, not the viewer's), the slots
   // are ANON locked pills, so the section is byte-identical for everyone.
   const bestSellers =
     bestSellerIds.length > 0
-      ? await listByIdsForViewer(ANON_VIEWER, bestSellerIds)
+      ? (await listByIdsForViewer(ANON_VIEWER, bestSellerIds)).slice(0, BEST_SELLER_LIMIT)
       : [];
 
   return { categories, brands, featured, bestSellers, heroBanners };

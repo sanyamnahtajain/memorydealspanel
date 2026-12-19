@@ -8,6 +8,7 @@ import { PERMISSIONS } from "@/lib/permissions";
 import { writeAudit } from "@/server/security/audit";
 import { getOrder } from "@/server/services/admin-orders";
 import { objectIdSchema } from "@/lib/schemas/shared";
+import { getMessageKit } from "@/server/services/message-templates";
 import { AdminShell } from "@/components/shell/AdminShell";
 import { PageHeader } from "@/components/common";
 import { OrderDetailPanel } from "@/components/admin/orders/OrderDetailPanel";
@@ -159,7 +160,7 @@ export default async function AdminOrderDetailPage({
           backLabel="Orders"
           actions={<OrderPdfDownloadButton orderId={order.id} />}
         />
-        <OrderDetailPanel order={order} revisions={revisions} />
+        <OrderDetailPanel order={order} revisions={revisions} kit={await getMessageKit()} />
       </div>
     </AdminShell>
   );

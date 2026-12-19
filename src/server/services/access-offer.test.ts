@@ -14,13 +14,11 @@ import {
   openNextShops,
   previewAudience,
   startOffer,
-  updateOfferMessage,
 } from "./access-offer";
-import { cartSummaries } from "./cart-summary";
 import { orderPayablePaise } from "./orders";
 import { refreshShopSummaries } from "./shop-summary";
 
-/** Price offers + shop summary + cart value against the local MongoDB. */
+/** Price offers + shop summary against the local MongoDB. */
 
 const DAY = 86_400_000;
 const NOW = new Date();
@@ -117,23 +115,9 @@ describe("shop summary", () => {
   });
 });
 
-describe("cart value", () => {
-  it("adds today's prices; skips products that can't be bought; empty = absent", async () => {
-    const [p, off] = await Promise.all([
-      prisma.product.findFirstOrThrow({ where: { status: "ACTIVE", deletedAt: null, hasVariants: false } }),
-      prisma.product.findFirst({ where: { NOT: { status: "ACTIVE" } } }),
-    ]);
-    await prisma.cartItem.create({ data: { customerId: S.big, productId: p.id, variantId: null, quantity: 7 } });
-    if (off) await prisma.cartItem.create({ data: { customerId: S.big, productId: off.id, variantId: null, quantity: 3 } });
-    const got = await cartSummaries([S.big, S.mid, "not-an-id"]);
-    expect(got.get(S.big)).toMatchObject({ lines: 1, valuePaise: p.price * 7 });
-    expect(got.has(S.mid)).toBe(false);
-  });
-});
-
 describe("a price offer, start to finish", () => {
   const day = (n: number) => new Date(NOW.getTime() + n * DAY);
-  const input = { name: "Test offer", audience: "PAST_BUYERS" as const, message: "Hello {name}, prices are open", dailyTarget: 2, daysEach: 7 };
+  const input = { name: "Test offer", audience: "PAST_BUYERS" as const, dailyTarget: 2, daysEach: 7 };
   const look = async (tab: "today" | "earlier" | "ordered" | "waiting", at = NOW) => {
     const o = (await getOffer(offers[0], at))!;
     const p = await getOfferProgress(o, at);
@@ -180,8 +164,6 @@ describe("a price offer, start to finish", () => {
   it("ticks each step, counts orders inside the shop's own days, and collects what shops say", async () => {
     const touch = (customerId: string, channel: "WHATSAPP" | "CALL" | "GROUP", note?: string) =>
       logFollowUp(ADMIN, { customerId, channel, outcome: channel === "CALL" ? "OTHER" : "MESSAGED", note }, new Date(NOW.getTime() + 60_000));
-    await updateOfferMessage(offers[0], "Namaste {name}, prices khul gaye");
-    expect((await getOffer(offers[0]))!.message).toContain("Namaste");
     await touch(S.big, "WHATSAPP");
     await touch(S.big, "CALL", "Price is high. Wants black colour");
     await touch(S.mid, "CALL", "Price is high");
@@ -213,7 +195,6 @@ describe("a price offer, start to finish", () => {
     expect(await getLiveOffer()).toBeNull();
     await expect(endOffer(ADMIN, offers[0])).rejects.toThrow("already ended");
     await expect(openNextShops(offers[0])).rejects.toThrow("already ended");
-    await expect(updateOfferMessage(offers[0], "Too late now")).rejects.toThrow("already ended");
 
     const again = await startOffer(ADMIN, { ...input, name: "Second", audience: "NEVER_ORDERED" });
     offers.push(again.offer.id);

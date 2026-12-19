@@ -19,7 +19,7 @@ import {
 } from "@/lib/access-board";
 import { normaliseWhatsAppNumber } from "@/lib/whatsapp-link";
 import { UserFacingError } from "@/lib/user-facing-error";
-import { cartSummaries } from "./cart-summary";
+import { toCartSummary } from "./cart-summary";
 import { NEVER_EXPIRES, ensureShopSummaries } from "./shop-summary";
 
 /**
@@ -28,7 +28,7 @@ import { NEVER_EXPIRES, ensureShopSummaries } from "./shop-summary";
  *
  * SCALE: lists read the SHOP SUMMARY on Customer (shop-summary.ts), so each is
  * an indexed query however many shops, grants and orders exist. Per-page extras
- * (follow-ups, carts, requests) are batched over the shops on screen.
+ * (follow-ups, requests) are batched over the shops on screen.
  *
  * ONE RULE PER LIST: `shopFilter` decides who belongs in a view. The list, its
  * tab count, the dashboard and offers all use it, so they cannot disagree.
@@ -44,6 +44,12 @@ type Filter = Prisma.InputJsonObject;
 /* ------------------------------------------------------------------ */
 /* Who belongs where                                                   */
 /* ------------------------------------------------------------------ */
+
+/** What a view asks for besides its access window. */
+const VIEW_EXTRA: Partial<Record<AccessView, Filter>> = {
+  winback: { ordersTotal: { $gt: 0 } },
+  carts: { cartValuePaise: { $gt: 0 } },
+};
 
 /** The Mongo filter on Customer for one view. */
 export function shopFilter(view: AccessView, now: Date): Filter {
@@ -67,7 +73,7 @@ export function shopFilter(view: AccessView, now: Date): Filter {
   if (w.from) end.$gt = ejDate(w.from);
   if (w.to) end.$lte = ejDate(w.to);
   if (!w.includeNever && !w.to) end.$lt = ejDate(NEVER_EXPIRES);
-  return { ...listable, accessEndsAt: end, ...(view === "winback" ? { ordersTotal: { $gt: 0 } } : {}) };
+  return { ...listable, accessEndsAt: end, ...VIEW_EXTRA[view] };
 }
 
 function contactFilter(contact: ContactFilter | undefined, now: Date): Filter[] {
@@ -98,6 +104,8 @@ function sortFor(view: AccessView): Record<string, 1 | -1> {
   switch (view) {
     case "winback":
       return { ordersValuePaise: -1, _id: 1 };
+    case "carts":
+      return { cartValuePaise: -1, _id: 1 };
     case "lapsed":
       return { accessEndsAt: -1, _id: 1 };
     case "due":
@@ -122,6 +130,9 @@ const SHOP_FIELDS = {
   ordersValuePaise: 1,
   lastOrderAt: 1,
   nextFollowUpAt: 1,
+  cartValuePaise: 1,
+  cartLines: 1,
+  cartUpdatedAt: 1,
 };
 
 type RawShop = Record<keyof typeof SHOP_FIELDS | "_id", unknown>;
@@ -253,6 +264,18 @@ export async function latestFollowUps(
   return out;
 }
 
+/** Dashboard: carts of shops that can order right now ("Carts waiting"). */
+export async function getCartsWaiting(now: Date = new Date()): Promise<{ shops: number; valuePaise: number }> {
+  await ensureShopSummaries();
+  const raw = (await prisma.customer.aggregateRaw({
+    pipeline: [
+      { $match: shopFilter("carts", now) },
+      { $group: { _id: null, shops: { $sum: 1 }, value: { $sum: "$cartValuePaise" } } },
+    ],
+  })) as unknown as { shops: unknown; value: unknown }[];
+  return { shops: ejNumber(raw[0]?.shops), valuePaise: ejNumber(raw[0]?.value) };
+}
+
 export interface EndingSoonShop {
   customerId: string;
   businessName: string;
@@ -296,13 +319,12 @@ export async function getEndingSoonSummary(
 
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
 
-/** Raw shops → rows, adding follow-ups, carts and requests (batched). */
+/** Raw shops → rows, adding follow-ups and requests (batched). */
 async function toEntries(raw: RawShop[], now: Date): Promise<AccessBoardEntry[]> {
   if (raw.length === 0) return [];
   const ids = raw.map((r) => String(fromEj(r._id)));
-  const [followUps, carts, requests, recent] = await Promise.all([
+  const [followUps, requests, recent] = await Promise.all([
     latestFollowUps(ids),
-    cartSummaries(ids),
     prisma.accessRequest.findMany({
       where: { customerId: { in: ids }, status: { in: ["PENDING", "SNOOZED"] } },
       select: { customerId: true },
@@ -336,7 +358,11 @@ async function toEntries(raw: RawShop[], now: Date): Promise<AccessBoardEntry[]>
       orders30: recentCount.get(id) ?? 0,
       valueTotalPaise: ejNumber(r.ordersValuePaise),
       lastOrderAt: ejDateOrNull(r.lastOrderAt)?.toISOString() ?? null,
-      cart: carts.get(id) ?? null,
+      cart: toCartSummary({
+        cartValuePaise: ejNumber(r.cartValuePaise),
+        cartLines: ejNumber(r.cartLines),
+        cartUpdatedAt: ejDateOrNull(r.cartUpdatedAt),
+      }),
       renewalRequested: requested.has(id),
       lastFollowUp: followUps.get(id)?.latest ?? null,
       followUpCount: followUps.get(id)?.count ?? 0,

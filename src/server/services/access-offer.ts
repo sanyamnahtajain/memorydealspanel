@@ -1,6 +1,5 @@
 import { Prisma } from "@prisma/client";
 
-import { getEntryGate } from "@/server/auth/entry-gate";
 import { prisma } from "@/server/db";
 import { ejDate, ejNumber, fromEj } from "@/server/lib/ejson";
 import { UserFacingError } from "@/lib/user-facing-error";
@@ -12,10 +11,8 @@ import {
   type OfferAudience,
   type OfferStep,
   type OfferTab,
-  type StoreFacts,
 } from "@/lib/access-offer";
 import { countShops, getShopEntries, shopFilter, type ShopPage } from "./access-board";
-import { getMinOrderValuePaise } from "./store-settings";
 import { PAYABLE_EXPR, ensureShopSummaries, refreshShopSummaries } from "./shop-summary";
 
 /**
@@ -41,8 +38,6 @@ export interface OfferInfo {
   id: string;
   name: string;
   audience: OfferAudience;
-  /** The WhatsApp text, with blanks. */
-  message: string;
   /** ISO. */
   startsAt: string;
   /** ISO — when the latest opened shops close. */
@@ -66,7 +61,6 @@ function toInfo(o: OfferRow, now: Date): OfferInfo {
     id: o.id,
     name: o.name,
     audience: o.audience,
-    message: o.message,
     startsAt: o.startsAt.toISOString(),
     endsAt: o.endsAt.toISOString(),
     endedAt: o.endedAt?.toISOString() ?? null,
@@ -156,7 +150,6 @@ export async function previewAudience(audience: OfferAudience, now: Date = new D
 export interface StartOfferInput {
   name: string;
   audience: OfferAudience;
-  message: string;
   dailyTarget: number;
   daysEach: number;
 }
@@ -186,7 +179,6 @@ export async function startOffer(
       data: {
         name: input.name,
         audience: input.audience,
-        message: input.message,
         startsAt: now,
         endsAt: offerClosesAt(now, input.daysEach),
         dailyTarget: input.dailyTarget,
@@ -327,17 +319,6 @@ export async function endOffer(
     offer: toInfo(updated as OfferRow, now),
     closed: (closed as { count: number }[]).reduce((n, c) => n + c.count, 0),
   };
-}
-
-export async function updateOfferMessage(id: string, message: string): Promise<void> {
-  const done = await prisma.accessOffer.updateMany({ where: { id, endedAt: null }, data: { message } });
-  if (done.count === 0) throw new OfferError("This offer has already ended.");
-}
-
-/** What messages may quote from the store settings, read live. */
-export async function getStoreFacts(): Promise<StoreFacts> {
-  const [minOrderPaise, gate] = await Promise.all([getMinOrderValuePaise(), getEntryGate()]);
-  return { minOrderPaise, shopCode: gate.enabled && gate.code ? gate.code : null };
 }
 
 /* ------------------------------------------------------------------ */

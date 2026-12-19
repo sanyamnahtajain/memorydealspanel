@@ -6,7 +6,7 @@ import { ImageOff } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { catalogImageUrl } from "@/lib/image-loader";
-import { brandName } from "@/lib/display-case";
+import { brandName, isPlaceholderBrand } from "@/lib/display-case";
 import { Rail } from "@/components/storefront/Rail";
 import { SectionHeading } from "@/components/storefront/home/SectionHeading";
 import { loadRecentlyViewed, type RecentlyViewedItem } from "./store";
@@ -68,7 +68,7 @@ export function RecentlyViewedRail({
                 )}
               </div>
               <div className="flex flex-1 flex-col gap-1 p-3">
-                {item.brand ? (
+                {item.brand && !isPlaceholderBrand(item.brand) ? (
                   <span className={cn("text-[0.7rem] font-medium tracking-wide text-muted-foreground uppercase")}>
                     {brandName(item.brand)}
                   </span>

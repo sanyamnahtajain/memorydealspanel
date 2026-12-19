@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { ArrowUpRight, Megaphone, MessageCircle, ShoppingBag } from "lucide-react";
 
-import { APP_NAME } from "@/lib/constants";
-import { buildWhatsAppLink, followUpMessageLines } from "@/lib/whatsapp-link";
+import { productMessage } from "@/lib/message-templates";
+import { buildWhatsAppLink } from "@/lib/whatsapp-link";
+import { getMessageKit } from "@/server/services/message-templates";
 import { productBuyers } from "@/server/services/product-buyers";
 import { EmptyState, StatusChip, type StatusChipVariant } from "@/components/common";
 import { CopyPhonesButton } from "./CopyPhonesButton";
@@ -32,7 +33,7 @@ export async function ProductBuyersPanel({
   productName: string;
   sku: string;
 }) {
-  const { buyers, orders, units } = await productBuyers(productId, 50);
+  const [{ buyers, orders, units }, kit] = await Promise.all([productBuyers(productId, 50), getMessageKit()]);
 
   return (
     <section
@@ -83,7 +84,7 @@ export async function ProductBuyersPanel({
           {buyers.map((b) => {
             const href = buildWhatsAppLink(
               b.phone,
-              followUpMessageLines({ appName: APP_NAME, contactName: b.contactName || b.businessName, productName, sku }),
+              productMessage(kit, { ...b, product: sku ? `${productName} (${sku})` : productName }).split("\n"),
             );
             return (
               <li key={b.customerId} className="flex items-center gap-3 py-3">

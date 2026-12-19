@@ -13,11 +13,11 @@ import {
   getOfferFeedback,
   getOfferPage,
   getOfferProgress,
-  getStoreFacts,
   listOffers,
   previewAudience,
   type OfferAudiencePreview,
 } from "@/server/services/access-offer";
+import { getMessageKit, listMessageTemplates } from "@/server/services/message-templates";
 import { AdminShell } from "@/components/shell/AdminShell";
 import { EmptyState, PageHeader } from "@/components/common";
 import { OfferBoard } from "@/components/admin/access/OfferBoard";
@@ -43,13 +43,17 @@ export default async function AdminOfferPage({
   await assertPermission(viewer, PERMISSIONS.CUSTOMERS_VIEW);
   const sp = await searchParams;
   const now = new Date();
-  const [offer, canManage, all, facts] = await Promise.all([
+  const [offer, canManage, canEdit, all, kit, templates] = await Promise.all([
     sp.id ? getOffer(sp.id, now) : getLiveOffer(now),
     can(viewer, PERMISSIONS.CUSTOMERS_APPROVE),
+    can(viewer, PERMISSIONS.SETTINGS_MANAGE),
     listOffers(now),
-    getStoreFacts(),
+    getMessageKit(),
+    listMessageTemplates(),
   ]);
   if (sp.id && !offer) notFound();
+
+  const messages = { kit, own: templates.filter((t) => t.inUse), canEdit };
 
   let body: React.ReactNode;
   if (offer) {
@@ -64,7 +68,7 @@ export default async function AdminOfferPage({
         tab={tab}
         shops={shops}
         feedback={feedback}
-        facts={facts}
+        messages={messages}
         now={now.getTime()}
         canManage={canManage}
       />
@@ -75,7 +79,7 @@ export default async function AdminOfferPage({
     body = (
       <OfferSetup
         previews={Object.fromEntries(previews) as Record<OfferAudience, OfferAudiencePreview>}
-        facts={facts}
+        messages={messages}
         defaultName={december ? "Christmas offer" : "Special offer"}
         now={now.getTime()}
       />

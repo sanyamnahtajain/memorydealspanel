@@ -237,7 +237,7 @@ model Customer {
   lastFollowUpAt DateTime?
   nextFollowUpAt DateTime?
   offerShops     AccessOfferShop[]
-  // SHOP SUMMARY — derived from AccessGrant + Order so that lists over every
+  // SHOP SUMMARY — derived from AccessGrant + Order + CartItem so that lists over every
   // shop are plain indexed reads. Written ONLY by refreshShopSummaries()
   // (src/server/services/shop-summary.ts); never edit by hand, and never use
   // it to decide whether a shop may see prices (that reads the grants).
@@ -248,14 +248,36 @@ model Customer {
   // Float: a lifetime total in paise can outgrow a 32-bit Int.
   ordersValuePaise Float?
   lastOrderAt      DateTime?
-  shopSummaryAt    DateTime?
+  // Cart at the list prices of the last refresh; value 0 = nothing to buy in it.
+  cartValuePaise   Float?
+  cartLines        Int?
+  cartUpdatedAt    DateTime?
+  // Which shape of the summary this row has; an older one is redone on read.
+  summaryVersion   Int?
 
   @@index([status])
   @@index([nextFollowUpAt])
   // Shop access lists: by access end, and past buyers by lifetime value.
   @@index([accessEndsAt, status, ordersTotal])
   @@index([ordersValuePaise, accessEndsAt])
-  @@index([shopSummaryAt])
+  @@index([cartValuePaise, accessEndsAt])
+  @@index([summaryVersion])
+}
+
+// A WhatsApp text the team wrote for one situation (`use`, a key of MESSAGE_USES
+// in src/lib/message-templates.ts). At most one per use is `inUse`; with none,
+// the built-in text is sent.
+model MessageTemplate {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  use           String
+  name          String
+  body          String
+  inUse         Boolean  @default(false)
+  updatedByName String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([use])
 }
 
 // A price offer ("Christmas offer"): each day the team opens prices for the next
@@ -266,9 +288,6 @@ model AccessOffer {
   id            String              @id @default(auto()) @map("_id") @db.ObjectId
   name          String
   audience      AccessOfferAudience
-  // The WhatsApp text, with blanks like {name} filled in per shop
-  // (src/lib/access-offer.ts). The team can edit it while the offer runs.
-  message       String
   startsAt      DateTime
   // When the latest opened shops close. Moves on with every day's opening.
   endsAt        DateTime

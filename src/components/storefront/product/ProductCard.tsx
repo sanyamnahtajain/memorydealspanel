@@ -35,6 +35,7 @@ import {
   GALLERY_HERO_CLASS,
   galleryTransitionName,
 } from "@/components/storefront/ProductGallery";
+import { isPlaceholderBrand } from "@/lib/display-case";
 import { cn } from "@/lib/utils";
 
 /** Default `sizes` for a card in the 2/3/4-column grid or a snap rail. */
@@ -203,7 +204,12 @@ export function ProductCard({
 
       {/* TEXT BLOCK — reserved title height, so a short name leaves no hole. */}
       <div className="@container flex flex-1 flex-col px-2.5 pt-2 pb-2.5 sm:px-3 sm:pt-2.5 sm:pb-3">
-        {product.brandRef ? (
+        {isPlaceholderBrand(brandName) ? (
+          // Same height as a brand line, so names stay level across a row.
+          <span aria-hidden className="text-[10px] sm:text-[11px]">
+            &nbsp;
+          </span>
+        ) : product.brandRef ? (
           <BrandBadge
             name={product.brandRef.name}
             slug={product.brandRef.slug}

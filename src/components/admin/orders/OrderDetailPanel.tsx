@@ -27,13 +27,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { APP_NAME } from "@/lib/constants";
+import { orderMessage, type MessageKit } from "@/lib/message-templates";
 import { formatPaise } from "@/lib/money";
 import type { OrderTracking } from "@/lib/tracking";
 import {
   buildWhatsAppLink,
   normaliseWhatsAppNumber,
-  orderStatusMessageLines,
 } from "@/lib/whatsapp-link";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -76,8 +75,11 @@ function formatDateTime(iso: string): string {
 export function OrderDetailPanel({
   order,
   revisions = [],
+  kit,
 }: {
   order: OrderDetailDTO;
+  /** Texts for "WhatsApp customer". */
+  kit: MessageKit;
   /** Edit history, newest first (see order-edits). */
   revisions?: OrderRevisionDTO[];
 }) {
@@ -132,7 +134,7 @@ export function OrderDetailPanel({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <AdminOrderEditor order={order} />
-          <WhatsAppCustomerButton order={order} />
+          <WhatsAppCustomerButton order={order} kit={kit} />
           <OrderCsvButton order={order} />
         </div>
       </div>
@@ -309,7 +311,7 @@ const WHATSAPP_BUTTON_CLASSES =
  * DTO (it's their login); if it's somehow missing we render a disabled button
  * with a tooltip, never a dead link.
  */
-function WhatsAppCustomerButton({ order }: { order: OrderDetailDTO }) {
+function WhatsAppCustomerButton({ order, kit }: { order: OrderDetailDTO; kit: MessageKit }) {
   const phone = order.customer?.phone ?? "";
   const hasPhone = normaliseWhatsAppNumber(phone) !== "";
 
@@ -335,13 +337,13 @@ function WhatsAppCustomerButton({ order }: { order: OrderDetailDTO }) {
 
   const href = buildWhatsAppLink(
     phone,
-    orderStatusMessageLines({
-      appName: APP_NAME,
-      contactName: order.customer.contactName || order.customer.businessName,
-      orderNumber: order.orderNumber,
+    orderMessage(kit, {
       status: order.status,
+      orderNumber: order.orderNumber,
+      contactName: order.customer.contactName,
+      businessName: order.customer.businessName,
       tracking: order.tracking,
-    }),
+    }).split("\n"),
   );
 
   return (

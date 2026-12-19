@@ -1,41 +1,72 @@
 import { prisma } from "@/server/db";
-import { ejIds } from "@/server/lib/ejson";
-import type { CartSummary } from "@/lib/access-board";
+import { variantLabel } from "@/server/services/orders";
+import type { CartLineInfo, CartSummary } from "@/lib/access-board";
+import { ensureShopSummaries } from "./shop-summary";
 
 /**
- * What each shop has waiting in its cart, at TODAY's list price (before any
- * quantity discount or coupon). One aggregation for a whole page of shops.
- *
- * Only lines a shop could still buy count: the product is active and not
- * deleted and, for a variant line, the variant is active.
+ * Carts as the team sees them. The totals come from the shop summary, so a cart
+ * shows the same number on every screen; the lines are read live.
  */
+
+/** The stored cart of a shop, or null when there is nothing to buy in it. */
+export function toCartSummary(c: {
+  cartValuePaise: number | null;
+  cartLines: number | null;
+  cartUpdatedAt: Date | null;
+}): CartSummary | null {
+  if (!c.cartValuePaise || !c.cartLines || !c.cartUpdatedAt) return null;
+  return { valuePaise: c.cartValuePaise, lines: c.cartLines, updatedAt: c.cartUpdatedAt.toISOString() };
+}
+
 export async function cartSummaries(customerIds: readonly string[]): Promise<Map<string, CartSummary>> {
-  const out = new Map<string, CartSummary>();
-  const ids = ejIds(customerIds);
-  if (ids.length === 0) return out;
-  const raw = (await prisma.cartItem.aggregateRaw({
-    pipeline: [
-      { $match: { customerId: { $in: ids } } },
-      { $lookup: { from: "Product", localField: "productId", foreignField: "_id", as: "p" } },
-      { $unwind: "$p" },
-      { $match: { "p.status": "ACTIVE", "p.deletedAt": null } },
-      { $lookup: { from: "ProductVariant", localField: "variantId", foreignField: "_id", as: "v" } },
-      { $set: { v: { $first: "$v" } } },
-      { $match: { $or: [{ variantId: null }, { "v.status": "ACTIVE" }] } },
-      {
-        $group: {
-          _id: "$customerId",
-          lines: { $sum: 1 },
-          // Doubles on the wire: plain JSON numbers, whatever the size.
-          value: { $sum: { $toDouble: { $multiply: ["$quantity", { $ifNull: ["$v.price", "$p.price"] }] } } },
-          at: { $max: "$updatedAt" },
-        },
-      },
-      { $project: { _id: { $toString: "$_id" }, lines: 1, value: 1, at: { $toString: "$at" } } },
-    ],
-  })) as unknown as { _id: string; lines: number; value: number; at: string }[];
-  for (const r of raw) {
-    out.set(r._id, { lines: Number(r.lines), valuePaise: Math.round(Number(r.value)), updatedAt: new Date(r.at).toISOString() });
-  }
-  return out;
+  if (customerIds.length === 0) return new Map();
+  await ensureShopSummaries();
+  const rows = await prisma.customer.findMany({
+    where: { id: { in: [...new Set(customerIds)] }, cartValuePaise: { gt: 0 } },
+    select: { id: true, cartValuePaise: true, cartLines: true, cartUpdatedAt: true },
+  });
+  return new Map(rows.flatMap((r) => {
+    const cart = toCartSummary(r);
+    return cart ? [[r.id, cart] as const] : [];
+  }));
+}
+
+/** Every line in a shop's cart, biggest value first, for the customer profile. */
+export async function listCartLines(customerId: string): Promise<CartLineInfo[]> {
+  const rows = await prisma.cartItem.findMany({
+    where: { customerId },
+    select: {
+      id: true,
+      quantity: true,
+      variantId: true,
+      product: { select: { name: true, price: true, status: true, deletedAt: true, stockStatus: true } },
+    },
+  });
+  // CartItem stores a plain variantId (no relation), so variants are one more query.
+  const variantIds = rows.flatMap((r) => (r.variantId ? [r.variantId] : []));
+  const variants = new Map(
+    (variantIds.length === 0
+      ? []
+      : await prisma.productVariant.findMany({
+          where: { id: { in: variantIds } },
+          select: { id: true, price: true, status: true, optionValues: true, stockStatus: true },
+        })
+    ).map((v) => [v.id, v]),
+  );
+  return rows
+    .map((r): CartLineInfo => {
+      const variant = r.variantId ? variants.get(r.variantId) : undefined;
+      const buyable =
+        r.product.status === "ACTIVE" && r.product.deletedAt === null && (!r.variantId || variant?.status === "ACTIVE");
+      const stock = variant?.stockStatus ?? r.product.stockStatus;
+      return {
+        id: r.id,
+        name: r.product.name,
+        variant: variantLabel(variant?.optionValues),
+        quantity: r.quantity,
+        valuePaise: r.quantity * (variant?.price ?? r.product.price),
+        problem: !buyable ? "No longer sold" : stock === "OUT_OF_STOCK" ? "Out of stock" : null,
+      };
+    })
+    .sort((a, b) => b.valuePaise - a.valuePaise);
 }
