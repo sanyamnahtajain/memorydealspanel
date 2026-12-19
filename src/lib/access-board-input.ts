@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { objectIdSchema } from "@/lib/schemas/shared";
 import { UserFacingError } from "@/lib/user-facing-error";
-import { CALL_OUTCOMES, istDayStart } from "@/lib/access-board";
+import { CALL_OUTCOMES, FOLLOW_UP_CHANNELS, isOutgoing, istDayStart } from "@/lib/access-board";
 
 /**
  * Input rules for logging a follow-up (Admin → Shop access). Pure, so the
@@ -16,7 +16,7 @@ export class FollowUpInputError extends UserFacingError {}
 export const followUpSchema = z
   .object({
     customerId: objectIdSchema,
-    channel: z.enum(["WHATSAPP", "CALL", "NOTE"]),
+    channel: z.enum(FOLLOW_UP_CHANNELS),
     outcome: z.enum(["MESSAGED", "NO_ANSWER", "WILL_ORDER", "CALL_BACK", "NOT_INTERESTED", "OTHER"]),
     note: z.string().trim().max(500, "Keep the note under 500 characters.").optional().nullable(),
     /** IST calendar date "YYYY-MM-DD" of the next contact. */
@@ -27,8 +27,8 @@ export const followUpSchema = z
       .nullable(),
   })
   .superRefine((v, ctx) => {
-    if (v.channel === "WHATSAPP" && v.outcome !== "MESSAGED") {
-      ctx.addIssue({ code: "custom", path: ["outcome"], message: "Invalid outcome for a WhatsApp reminder." });
+    if (isOutgoing(v.channel) && v.outcome !== "MESSAGED") {
+      ctx.addIssue({ code: "custom", path: ["outcome"], message: "Invalid outcome for a message." });
     }
     if (v.channel === "CALL" && !CALL_OUTCOMES.includes(v.outcome)) {
       ctx.addIssue({ code: "custom", path: ["outcome"], message: "Pick what happened on the call." });

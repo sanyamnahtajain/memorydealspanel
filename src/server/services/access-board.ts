@@ -8,11 +8,13 @@ import {
   CONTACTED_WITHIN_DAYS,
   WEEK_DAYS,
   WHATSAPP_REPEAT_MINUTES,
+  isOutgoing,
   istDayStart,
   viewWindow,
   type AccessBoardEntry,
   type AccessView,
   type ContactFilter,
+  type FollowUpChannelKey,
   type FollowUpSummary,
 } from "@/lib/access-board";
 import { normaliseWhatsAppNumber } from "@/lib/whatsapp-link";
@@ -349,7 +351,7 @@ async function toEntries(raw: RawShop[], now: Date): Promise<AccessBoardEntry[]>
 
 export interface LogFollowUpInput {
   customerId: string;
-  channel: "WHATSAPP" | "CALL" | "NOTE";
+  channel: FollowUpChannelKey;
   outcome: "MESSAGED" | "NO_ANSWER" | "WILL_ORDER" | "CALL_BACK" | "NOT_INTERESTED" | "OTHER";
   note?: string | null;
   nextAt?: Date | null;
@@ -360,7 +362,7 @@ export class FollowUpError extends UserFacingError {}
 /**
  * Record one contact with a shop and roll the shop's follow-up state forward:
  * `lastFollowUpAt` = now; `nextFollowUpAt` = the planned next contact, or
- * cleared once the team logs an outcome without one (a WhatsApp reminder
+ * cleared once the team logs an outcome without one (a message
  * keeps an existing plan — sending a message doesn't answer a call-back).
  */
 export async function logFollowUp(
@@ -372,13 +374,13 @@ export async function logFollowUp(
   if (!customer) throw new FollowUpError("That shop no longer exists.");
 
   // A double tap (or re-opening the same chat) is one reminder, not two: the
-  // same person's WhatsApp to the same shop within a few minutes is reused.
-  if (input.channel === "WHATSAPP" && !input.nextAt && !input.note?.trim()) {
+  // same person's message to the same shop within a few minutes is reused.
+  if (isOutgoing(input.channel) && !input.nextAt && !input.note?.trim()) {
     const recent = await prisma.customerFollowUp.findFirst({
       where: {
         customerId: input.customerId,
         adminId: admin.adminId,
-        channel: "WHATSAPP",
+        channel: input.channel,
         createdAt: { gt: new Date(now.getTime() - WHATSAPP_REPEAT_MINUTES * 60_000) },
       },
       orderBy: { createdAt: "desc" },
@@ -405,7 +407,7 @@ export async function logFollowUp(
       where: { id: input.customerId },
       data: {
         lastFollowUpAt: now,
-        ...(input.channel === "WHATSAPP" && !nextAt ? {} : { nextFollowUpAt: nextAt }),
+        ...(isOutgoing(input.channel) && !nextAt ? {} : { nextFollowUpAt: nextAt }),
       },
       select: { id: true },
     }),

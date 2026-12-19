@@ -100,7 +100,31 @@ export function viewWindow(
 
 export const FOLLOW_UP_OUTCOMES = ["MESSAGED", "NO_ANSWER", "WILL_ORDER", "CALL_BACK", "NOT_INTERESTED", "OTHER"] as const;
 export type FollowUpOutcomeKey = (typeof FOLLOW_UP_OUTCOMES)[number];
-export type FollowUpChannelKey = "WHATSAPP" | "CALL" | "NOTE";
+export const FOLLOW_UP_CHANNELS = ["WHATSAPP", "CALL", "GROUP", "NOTE"] as const;
+export type FollowUpChannelKey = (typeof FOLLOW_UP_CHANNELS)[number];
+
+export const CHANNEL_LABEL: Record<FollowUpChannelKey, string> = {
+  WHATSAPP: "WhatsApp",
+  CALL: "Call",
+  GROUP: "Group message",
+  NOTE: "Note",
+};
+
+/** Messages we send: they don't answer a planned call-back, and a repeat tap
+ *  within minutes is the same message. */
+export const isOutgoing = (c: FollowUpChannelKey): boolean => c === "WHATSAPP" || c === "GROUP";
+
+/** One-tap notes for what shops usually say on the phone. */
+export const QUICK_NOTES = [
+  "Will order this week",
+  "Wants the new stock list",
+  "Price is high",
+  "Model not available",
+  "Delivery problem",
+  "Quality problem",
+  "Shop busy, call later",
+  "Has stock already",
+] as const;
 
 export const OUTCOME_LABEL: Record<FollowUpOutcomeKey, string> = {
   MESSAGED: "WhatsApp sent",
@@ -304,9 +328,8 @@ export function agoLabel(atIso: string, now: Date): string {
 
 /** "Call by Raj · 2h ago · No answer · next 20 Dec". */
 export function followUpLine(f: FollowUpSummary, now: Date): string {
-  const how = f.channel === "WHATSAPP" ? "WhatsApp" : f.channel === "CALL" ? "Call" : "Note";
-  const parts = [`${how} by ${f.adminName}`, agoLabel(f.at, now)];
-  if (f.channel !== "WHATSAPP") parts.push(OUTCOME_LABEL[f.outcome]);
+  const parts = [`${CHANNEL_LABEL[f.channel]} by ${f.adminName}`, agoLabel(f.at, now)];
+  if (!isOutgoing(f.channel)) parts.push(OUTCOME_LABEL[f.outcome]);
   if (f.nextAt) {
     const next = new Date(f.nextAt);
     const days = istDaysUntil(next, now);

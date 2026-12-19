@@ -7,12 +7,11 @@ import { logFollowUp } from "./access-board";
 import {
   endOffer,
   getLiveOffer,
+  getOfferFeedback,
   getOfferPage,
   getOfferProgress,
-  leftToday,
   openOffer,
   previewAudience,
-  totalProgress,
 } from "./access-offer";
 import { cartSummaries } from "./cart-summary";
 import { orderPayablePaise } from "./orders";
@@ -63,17 +62,9 @@ const status = async (id: string) => (await prisma.customer.findUniqueOrThrow({ 
 const sees = async (id: string) => (await status(id)) === "APPROVED" && (await computeCustomerPriceAccess(id, new Date()));
 
 const S: Record<string, string> = {};
-const staff: string[] = []; // Raghav, Neeraj; then one without permission
 let preexistingLive: { id: string; openKey: string } | null = null;
 
 beforeAll(async () => {
-  for (const [name, permissions] of [["Raghav", ["customers.view"]], ["Neeraj", ["customers.view"]], ["Nobody", []]] as const) {
-    const role = await prisma.role.create({ data: { name: `${name} ${TAG}`, permissions: [...permissions] } });
-    const a = await prisma.admin.create({
-      data: { name, email: `${name}-${TAG}@test.local`.toLowerCase(), passwordHash: "x", isActive: true, roleId: role.id },
-    });
-    staff.push(a.id);
-  }
   // Park a dev offer that happens to be running, and put it back afterwards.
   preexistingLive = await prisma.accessOffer.findUnique({ where: { openKey: "live" }, select: { id: true, openKey: true } });
   if (preexistingLive) await prisma.accessOffer.update({ where: { id: preexistingLive.id }, data: { openKey: preexistingLive.id } });
@@ -98,8 +89,6 @@ afterAll(async () => {
   await prisma.order.deleteMany({ where: { customerId: { in: made } } });
   await prisma.accessGrant.deleteMany({ where: { customerId: { in: made } } });
   await prisma.customer.deleteMany({ where: { id: { in: made } } });
-  await prisma.admin.deleteMany({ where: { id: { in: staff } } });
-  await prisma.role.deleteMany({ where: { name: { endsWith: TAG } } });
   await refreshShopSummaries(touched.map((t) => t.customerId));
   if (preexistingLive) await prisma.accessOffer.update({ where: { id: preexistingLive.id }, data: { openKey: "live" } });
 });
@@ -147,9 +136,7 @@ describe("a price offer, start to finish", () => {
     const [never, all] = await Promise.all([previewAudience("NEVER_ORDERED", NOW), previewAudience("EVERYONE", NOW)]);
     expect(all.groupSize).toBe(preview.groupSize + never.groupSize);
     expect(all.sample.slice(0, preview.sample.length)).toEqual(preview.sample); // past buyers lead
-    const input = { name: "Test offer", audience: "PAST_BUYERS" as const, endsAt: END, senderIds: staff.slice(0, 2), dailyTarget: 1 };
-    // Someone who can't see customers can't be given a list of them.
-    await expect(openOffer(ADMIN, { ...input, senderIds: [staff[2]] }, NOW)).rejects.toThrow("at least one person");
+    const input = { name: "Test offer", audience: "PAST_BUYERS" as const, endsAt: END, dailyTarget: 2 };
     // A double tap: one offer, one refusal, no shop opened twice.
     const both = await Promise.allSettled([openOffer(ADMIN, input, NOW), openOffer(ADMIN, input, NOW)]);
     const ok = both.filter((r) => r.status === "fulfilled");
@@ -164,35 +151,51 @@ describe("a price offer, start to finish", () => {
     expect(await prisma.accessGrant.count({ where: { customerId: S.big, grantedBy: offerGrantTag(offers[0]) } })).toBe(1);
   });
 
-  it("everyone gets their own list, up to the pace; contact and orders move shops on", async () => {
+  it("today stays the same shops all day, ticks each step, and starts fresh tomorrow", async () => {
     const live = (await getLiveOffer())!;
-    expect(live.senders.map((x) => x.name)).toEqual(["Raghav", "Neeraj"]);
-    const look = async (list: number, tab: "today" | "waiting" | "messaged" | "ordered") => {
-      const lists = await getOfferProgress(live);
-      const rows = (await getOfferPage(live, lists, { list, tab, pageSize: 200 })).rows;
-      return { p: lists[list], all: totalProgress(lists), left: leftToday(live, lists[list]), ids: rows.map((r) => r.customerId) };
+    const T = { today: new Date(NOW.getTime() + 60_000), tomorrow: new Date(NOW.getTime() + DAY) };
+    const look = async (tab: "today" | "waiting" | "contacted" | "ordered", at: Date = T.today) => {
+      const p = await getOfferProgress(live, at);
+      const page = await getOfferPage(live, p, { tab, pageSize: 200 }, at);
+      const ids = page.rows.map((r) => r.customerId);
+      expect(ids).toHaveLength(p[tab]); // a tab's count is always its list
+      return { p, ids, steps: page.steps };
     };
-    // Dealt out one by one, biggest first: big → Raghav, mid → Neeraj, small → Raghav.
-    expect(await look(0, "today")).toMatchObject({ left: 1, ids: [S.big] });
-    expect(await look(1, "today")).toMatchObject({ left: 1, ids: [S.mid] });
-    const [a, b] = [await look(0, "waiting"), await look(1, "waiting")];
-    expect(a.ids.slice(0, 2)).toEqual([S.big, S.small]);
-    expect(a.ids.filter((id) => b.ids.includes(id))).toEqual([]); // nobody on two lists
-    expect(a.ids.length + b.ids.length).toBe(live.shopCount); // nobody missing
+    const touch = (customerId: string, channel: "WHATSAPP" | "CALL" | "GROUP", note?: string) =>
+      logFollowUp(ADMIN, { customerId, channel, outcome: channel === "CALL" ? "OTHER" : "MESSAGED", note }, T.today);
 
-    await logFollowUp(ADMIN, { customerId: S.big, channel: "WHATSAPP", outcome: "MESSAGED" });
-    expect(await look(0, "today")).toMatchObject({ left: 0, ids: [] }); // Raghav's pace is used up
-    expect(await look(1, "today")).toMatchObject({ left: 1, ids: [S.mid] }); // Neeraj's isn't
-    expect((await look(0, "messaged")).ids).toEqual([S.big]);
-    await logFollowUp(ADMIN, { customerId: S.mid, channel: "CALL", outcome: "WILL_ORDER" });
+    expect((await look("today")).ids).toEqual([S.big, S.mid]); // pace 2, biggest first
+    await touch(S.big, "WHATSAPP");
+    let t = await look("today");
+    expect(t.ids).toEqual([S.big, S.mid]); // still there: the call and group are to come
+    expect(t.steps).toEqual({ [S.big]: ["WHATSAPP"], [S.mid]: [] });
+    await touch(S.big, "CALL", "Price is high. Wants black colour");
+    await touch(S.big, "GROUP");
+    await touch(S.mid, "CALL", "Price is high");
+    t = await look("today");
+    expect([...t.steps[S.big]].sort()).toEqual(["CALL", "GROUP", "WHATSAPP"]);
+    expect(t.p).toMatchObject({ startedToday: 2, reached: 2, reachedOrdered: 0 });
+    expect((await look("waiting")).ids[0]).toBe(S.small); // not pulled into today
 
-    await order(S.big, 40_000, new Date(), { deliveryChargePaise: 1_000 });
+    const next = await look("today", T.tomorrow);
+    expect(next.ids[0]).toBe(S.small);
+    expect(next.ids).not.toContain(S.big);
+    expect((await look("contacted", T.tomorrow)).ids).toEqual([S.big, S.mid]);
+
+    await order(S.big, 40_000, T.today, { deliveryChargePaise: 1_000 });
     await autoExtendOnOrder(S.big);
-    const o = await look(0, "ordered");
+    const o = await look("ordered");
     expect(o.ids).toEqual([S.big]);
-    expect(o.p).toMatchObject({ ordered: 1, orderValuePaise: 41_000, messaged: 0, contactedToday: 1 });
-    expect(o.all).toMatchObject({ shops: live.shopCount, ordered: 1, messaged: 1, contactedToday: 2 });
-    expect(o.all.waiting + o.all.messaged + o.all.ordered).toBe(o.all.shops);
+    expect(o.p).toMatchObject({ ordered: 1, orderValuePaise: 41_000, reached: 2, reachedOrdered: 1, startedToday: 2 });
+    expect((await look("today")).ids).toEqual([S.mid]); // the day's pace is used: no third shop
+    expect(o.p.waiting + o.p.ordered + (await look("today")).p.today).toBe(o.p.shops);
+  });
+
+  it("what shops said is counted per shop and listed newest first", async () => {
+    const f = await getOfferFeedback((await getLiveOffer())!);
+    expect(f.topics).toEqual([{ label: "Price is high", shops: 2 }]);
+    expect(f.notes.map((n) => n.note)).toEqual(expect.arrayContaining(["Price is high. Wants black colour", "Price is high"]));
+    expect(f.total).toBe(2);
   });
 
   it("ending early closes only what the offer opened; then a new one can start", async () => {
@@ -206,7 +209,7 @@ describe("a price offer, start to finish", () => {
     expect(await getLiveOffer()).toBeNull();
     await expect(endOffer(ADMIN, offers[0])).rejects.toThrow("already ended");
 
-    const again = await openOffer(ADMIN, { name: "Second", audience: "NEVER_ORDERED", endsAt: END, senderIds: [staff[0]], dailyTarget: 25 });
+    const again = await openOffer(ADMIN, { name: "Second", audience: "NEVER_ORDERED", endsAt: END, dailyTarget: 25 });
     offers.push(again.id);
     expect(await sees(S.never)).toBe(true);
     expect(await sees(S.mid)).toBe(false);

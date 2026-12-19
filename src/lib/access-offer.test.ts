@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { daysToMessage, offerEndsAt, offerGroupMessage, offerMessage, offerTill, parseOfferTab } from "./access-offer";
+import { daysToMessage, offerEndsAt, offerGroupMessage, offerMessage, offerTill, parseOfferTab, percent } from "./access-offer";
 import { cartLine, copyLine, shortIstDate, type AccessBoardEntry } from "./access-board";
 
 const NOW = new Date("2026-12-19T05:00:00.000Z");
@@ -16,6 +16,8 @@ describe("offer dates and texts", () => {
     expect(daysToMessage(163, 25)).toBe(7);
     expect(daysToMessage(0, 25)).toBe(0);
     expect(parseOfferTab("junk")).toBe("today");
+    expect(percent(13, 25)).toBe(52);
+    expect(percent(0, 0)).toBe(0);
   });
 
   it("the WhatsApp message names the offer, the date and the cart, and promises no discount", () => {

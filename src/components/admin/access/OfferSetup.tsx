@@ -22,7 +22,6 @@ import {
   OFFER_MAX_DAYS,
   daysToMessage,
   type OfferAudience,
-  type OfferSender,
 } from "@/lib/access-offer";
 import { openOfferAction } from "@/server/actions/access-offer";
 import type { OfferAudiencePreview } from "@/server/services/access-offer";
@@ -30,15 +29,10 @@ import type { OfferAudiencePreview } from "@/server/services/access-offer";
 /** Start a price offer: who, until when, how many messages a day, then open. */
 export function OfferSetup({
   previews,
-  staff,
-  me,
   defaultName,
   now,
 }: {
   previews: Record<OfferAudience, OfferAudiencePreview>;
-  /** Staff who can be given a list, and the one looking at this page. */
-  staff: OfferSender[];
-  me: string;
   defaultName: string;
   now: number;
 }) {
@@ -47,17 +41,15 @@ export function OfferSetup({
   const [name, setName] = React.useState(defaultName);
   const [audience, setAudience] = React.useState<OfferAudience>("PAST_BUYERS");
   const [endDay, setEndDay] = React.useState(() => istDateKey(at, OFFER_DEFAULT_DAYS));
-  const [senderIds, setSenderIds] = React.useState<string[]>([me]);
   const [perDay, setPerDay] = React.useState<(typeof DAILY_TARGETS)[number]>(DEFAULT_DAILY_TARGET);
 
   const p = previews[audience];
   const days = endDay ? Array.from({ length: OFFER_MAX_DAYS + 1 }, (_, i) => i).find((i) => istDateKey(at, i) === endDay)! + 1 : 0;
-  const teamPerDay = perDay * senderIds.length;
-  const reach = Math.min(p.shops, teamPerDay * days);
-  const ready = p.shops > 0 && name.trim().length >= 3 && Boolean(endDay) && senderIds.length > 0;
+  const reach = Math.min(p.shops, perDay * days);
+  const ready = p.shops > 0 && name.trim().length >= 3 && Boolean(endDay);
 
   async function open() {
-    const r = await openOfferAction({ name, audience, endDay, senderIds, dailyTarget: perDay }).catch(() => null);
+    const r = await openOfferAction({ name, audience, endDay, dailyTarget: perDay }).catch(() => null);
     if (!r || !r.ok) {
       toast.error(r ? r.error : "No connection. Please try again.");
       throw new Error("not opened");
@@ -132,36 +124,18 @@ export function OfferSetup({
       </div>
 
       <div className="space-y-2">
-        <p className="text-sm font-medium">Who sends the messages</p>
+        <p className="text-sm font-medium">Shops per day</p>
         <ChoiceChips
-          multiple
-          label="Who sends the messages"
-          options={staff.map((x) => ({ value: x.adminId, label: x.name }))}
-          value={senderIds}
-          onToggle={(id) => setSenderIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]))}
-        />
-        <p className="text-xs text-muted-foreground">
-          {senderIds.length > 1
-            ? "Everyone gets their own list, so no shop is messaged twice."
-            : senderIds.length === 1
-              ? "Pick more people to share the list."
-              : "Pick at least one person."}
-        </p>
-      </div>
-
-      <div className="space-y-2">
-        <p className="text-sm font-medium">Messages per day{senderIds.length > 1 ? ", each" : ""}</p>
-        <ChoiceChips
-          label="Messages per day"
+          label="Shops per day"
           options={DAILY_TARGETS.map((n) => ({ value: n, label: String(n) }))}
-          value={[perDay]}
-          onToggle={setPerDay}
+          value={perDay}
+          onChange={setPerDay}
         />
         {ready ? (
           <p className={cn("text-sm", reach < p.shops ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground")}>
             {reach < p.shops
-              ? `At ${teamPerDay} a day you reach ${reach} of ${p.shops} shops before prices close. The biggest buyers come first.`
-              : `Everyone is messaged in ${plural(daysToMessage(p.shops, teamPerDay), "day")}, biggest buyers first.`}
+              ? `At ${perDay} a day you reach ${reach} of ${p.shops} shops before prices close. The biggest buyers come first.`
+              : `Everyone is contacted in ${plural(daysToMessage(p.shops, perDay), "day")}, biggest buyers first.`}
           </p>
         ) : null}
       </div>

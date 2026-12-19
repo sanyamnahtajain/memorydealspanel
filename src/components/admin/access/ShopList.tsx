@@ -8,9 +8,12 @@ import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
 import { buildWhatsAppLink } from "@/lib/whatsapp-link";
+import type { OfferStep } from "@/lib/access-offer";
 import {
+  CHANNEL_LABEL,
   compactRupees,
   followUpLine,
+  isOutgoing,
   istDayStart,
   lastOrderLabel,
   plural,
@@ -23,6 +26,7 @@ import { logFollowUpAction } from "@/server/actions/access-board";
 
 import { CustomerDetailModal, type CustomerDetailSeed } from "@/components/admin/customers/CustomerDetailModal";
 import { CartLine } from "./CartLine";
+import { OfferSteps } from "./OfferSteps";
 import { LogFollowUpSheet, telLink } from "./LogFollowUpSheet";
 
 /**
@@ -36,6 +40,7 @@ export function ShopList({
   now,
   showDue = false,
   message = reminderMessage,
+  steps,
 }: {
   rows: AccessBoardEntry[];
   now: Date;
@@ -43,11 +48,13 @@ export function ShopList({
   showDue?: boolean;
   /** The WhatsApp text for a shop. Default: the access reminder. */
   message?: (entry: AccessBoardEntry, now: Date) => string;
+  /** Offer only: steps done per shop. Shows Message / Call / Group ticks. */
+  steps?: Record<string, OfferStep[]>;
 }) {
   const router = useRouter();
 
   // Follow-ups logged on this screen show at once (the server confirms on refresh).
-  const [patched, setPatched] = React.useState<Record<string, FollowUpSummary>>({});
+  const [patched, setPatched] = React.useState<Record<string, FollowUpSummary[]>>({});
   const [rowsSeen, setRowsSeen] = React.useState(serverRows);
   if (rowsSeen !== serverRows) {
     // Fresh server data already includes what was patched in.
@@ -57,13 +64,14 @@ export function ShopList({
   const rows = React.useMemo(
     () =>
       serverRows.map((r) => {
-        const f = patched[r.customerId];
+        const logged = patched[r.customerId];
+        const f = logged?.at(-1);
         if (!f) return r;
         return {
           ...r,
           lastFollowUp: f,
-          followUpCount: r.followUpCount + 1,
-          nextFollowUpAt: f.channel === "WHATSAPP" && !f.nextAt ? r.nextFollowUpAt : f.nextAt,
+          followUpCount: r.followUpCount + logged.length,
+          nextFollowUpAt: isOutgoing(f.channel) && !f.nextAt ? r.nextFollowUpAt : f.nextAt,
         };
       }),
     [serverRows, patched],
@@ -75,18 +83,18 @@ export function ShopList({
   const [profileFor, setProfileFor] = React.useState<CustomerDetailSeed | null>(null);
 
   function onLogged(customerId: string, f: FollowUpSummary) {
-    setPatched((p) => ({ ...p, [customerId]: f }));
+    setPatched((p) => ({ ...p, [customerId]: [...(p[customerId] ?? []), f] }));
     router.refresh();
   }
 
-  function onWhatsApp(e: AccessBoardEntry) {
-    // Fire-and-forget: the chat opens right away; the log follows.
-    logFollowUpAction({ customerId: e.customerId, channel: "WHATSAPP", outcome: "MESSAGED" })
+  /** Log a message we sent. Not awaited: the chat opens right away. */
+  function onSent(e: AccessBoardEntry, channel: "WHATSAPP" | "GROUP") {
+    logFollowUpAction({ customerId: e.customerId, channel, outcome: "MESSAGED" })
       .then((r) => {
         if (r.ok) onLogged(e.customerId, r.followUp);
-        else toast.error(`WhatsApp opened, but it wasn't logged: ${r.error}`);
+        else toast.error(`The ${CHANNEL_LABEL[channel]} wasn't saved: ${r.error}`);
       })
-      .catch(() => toast.error("WhatsApp opened, but it wasn't logged (no connection)."));
+      .catch(() => toast.error(`The ${CHANNEL_LABEL[channel]} wasn't saved (no connection).`));
   }
 
   return (
@@ -99,7 +107,16 @@ export function ShopList({
             now={now}
             showDue={showDue}
             message={message(e, now)}
-            onWhatsApp={onWhatsApp}
+            onWhatsApp={(x) => onSent(x, "WHATSAPP")}
+            steps={
+              steps && (
+                <OfferSteps
+                  shop={e.businessName}
+                  done={[...(steps[e.customerId] ?? []), ...(patched[e.customerId] ?? []).map((f) => f.channel)]}
+                  onGroupSent={() => onSent(e, "GROUP")}
+                />
+              )
+            }
             onLog={() => {
               setLogKey((k) => k + 1);
               setLogFor(e);
@@ -148,6 +165,7 @@ function Row({
   now,
   showDue,
   message,
+  steps,
   onWhatsApp,
   onLog,
   onProfile,
@@ -156,6 +174,7 @@ function Row({
   now: Date;
   showDue: boolean;
   message: string;
+  steps?: React.ReactNode;
   onWhatsApp: (e: AccessBoardEntry) => void;
   onLog: () => void;
   onProfile: () => void;
@@ -234,6 +253,7 @@ function Row({
           </p>
         ) : null}
         {entry.cart ? <CartLine cart={entry.cart} now={now} className="mt-1" /> : null}
+        {steps}
         {entry.lastFollowUp ? (
           <p className="mt-1.5 flex items-start gap-1.5 rounded-md bg-muted/60 px-2 py-1 text-xs text-foreground">
             <ClipboardList aria-hidden className="mt-px size-3.5 shrink-0 text-muted-foreground" />

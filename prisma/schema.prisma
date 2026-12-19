@@ -268,11 +268,7 @@ model AccessOffer {
   audience      AccessOfferAudience
   startsAt      DateTime
   endsAt        DateTime
-  // Who messages the shops, in order. Shop number `rank` belongs to
-  // senders[rank % senders.length], so every list gets an even mix of big and
-  // small shops and no shop is on two lists.
-  senders       AccessOfferSender[]
-  // How many shops EACH sender messages per day (bulk sends risk a WhatsApp ban).
+  // How many new shops the team takes up per day (bulk sends risk a WhatsApp ban).
   dailyTarget   Int
   shopCount     Int
   // "live" while running, the offer's own id afterwards. The unique index is
@@ -286,12 +282,6 @@ model AccessOffer {
   createdAt     DateTime          @default(now())
 
   @@index([createdAt])
-}
-
-type AccessOfferSender {
-  adminId String @db.ObjectId
-  // Name when the offer started, so old offers still read right.
-  name    String
 }
 
 enum AccessOfferAudience {
@@ -316,6 +306,8 @@ model AccessOfferShop {
 enum FollowUpChannel {
   WHATSAPP
   CALL
+  // A message or voice note in the shop's own WhatsApp group.
+  GROUP
   NOTE
 }
 

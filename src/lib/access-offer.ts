@@ -22,14 +22,15 @@ export const AUDIENCE_HINT: Record<OfferAudience, string> = {
   EVERYONE: "Both groups, past buyers first",
 };
 
-export const OFFER_TABS = ["today", "waiting", "messaged", "ordered"] as const;
+export const OFFER_TABS = ["today", "waiting", "contacted", "ordered", "feedback"] as const;
 export type OfferTab = (typeof OFFER_TABS)[number];
 
 export const OFFER_TAB_LABEL: Record<OfferTab, string> = {
   today: "Today",
-  waiting: "All waiting",
-  messaged: "Contacted",
+  waiting: "Not started",
+  contacted: "Earlier days",
   ordered: "Ordered",
+  feedback: "What shops say",
 };
 
 export function parseOfferTab(raw: string | undefined | null): OfferTab {
@@ -41,8 +42,7 @@ export const OFFER_DEFAULT_DAYS = 7;
 /** Most shops one offer opens, biggest past business first. More than a small
  *  team can message by hand before any offer ends. */
 export const OFFER_MAX_SHOPS = 1000;
-export const OFFER_MAX_SENDERS = 8;
-/** Shops each person messages per day. Kept low: bulk sends get a WhatsApp number blocked. */
+/** New shops the team takes up per day. Kept low: bulk sends get a WhatsApp number blocked. */
 export const DAILY_TARGETS = [10, 15, 20, 25, 30] as const;
 export const DEFAULT_DAILY_TARGET = 25;
 
@@ -64,10 +64,15 @@ export function daysToMessage(shops: number, perDay: number): number {
   return shops <= 0 ? 0 : Math.ceil(shops / Math.max(1, perDay));
 }
 
-export interface OfferSender {
-  adminId: string;
-  name: string;
-}
+/** The touches every shop should get, in order. */
+export const OFFER_STEPS = ["WHATSAPP", "CALL", "GROUP"] as const;
+export type OfferStep = (typeof OFFER_STEPS)[number];
+export const OFFER_STEP_LABEL: Record<OfferStep, string> = { WHATSAPP: "Message", CALL: "Call", GROUP: "Group" };
+
+/** The team's goal: this share of contacted shops places an order. */
+export const OFFER_GOAL_PERCENT = 50;
+
+export const percent = (part: number, whole: number): number => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 
 /** "till 26 Dec", or a nudge once the end is close: "only till tomorrow (26 Dec)". */
 export function offerTill(endsAt: Date, now: Date): string {

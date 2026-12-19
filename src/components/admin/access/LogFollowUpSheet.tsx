@@ -15,6 +15,7 @@ import {
   CALL_OUTCOMES,
   NEXT_DATE_DEFAULT_DAYS,
   OUTCOME_LABEL,
+  QUICK_NOTES,
   followUpLine,
   type FollowUpOutcomeKey,
   type FollowUpSummary,
@@ -41,15 +42,6 @@ export interface FollowUpTarget {
   /** Any stored format; shown with a Call button when it is a full number. */
   phone?: string | null;
 }
-
-/** One-tap notes for what shops usually say on the phone. */
-const QUICK_NOTES = [
-  "Will order this week",
-  "Wants the new stock list",
-  "Price is high",
-  "Shop busy, call later",
-  "Has stock already",
-] as const;
 
 /** Add a quick note to the text (". "-separated), or take it out again. */
 export function toggleQuickNote(text: string, quick: string): string {
