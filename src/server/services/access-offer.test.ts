@@ -7,11 +7,14 @@ import { logFollowUp } from "./access-board";
 import {
   endOffer,
   getLiveOffer,
+  getOffer,
   getOfferFeedback,
   getOfferPage,
   getOfferProgress,
-  openOffer,
+  openNextShops,
   previewAudience,
+  startOffer,
+  updateOfferMessage,
 } from "./access-offer";
 import { cartSummaries } from "./cart-summary";
 import { orderPayablePaise } from "./orders";
@@ -21,7 +24,6 @@ import { refreshShopSummaries } from "./shop-summary";
 
 const DAY = 86_400_000;
 const NOW = new Date();
-const END = new Date(NOW.getTime() + 7 * DAY);
 const ADMIN = { adminId: "6a0000000000000000000001", name: "Raj" };
 const TAG = `QOF${Date.now().toString(36)}`;
 const made: string[] = [];
@@ -130,75 +132,77 @@ describe("cart value", () => {
 });
 
 describe("a price offer, start to finish", () => {
-  it("opens exactly the lapsed past buyers, shortens nobody, and runs one at a time", async () => {
-    const preview = await previewAudience("PAST_BUYERS", NOW);
-    expect(preview.sample.slice(0, 3)).toEqual([`Big ${TAG}`, `Mid ${TAG}`, `Small ${TAG}`]);
-    const [never, all] = await Promise.all([previewAudience("NEVER_ORDERED", NOW), previewAudience("EVERYONE", NOW)]);
-    expect(all.groupSize).toBe(preview.groupSize + never.groupSize);
-    expect(all.sample.slice(0, preview.sample.length)).toEqual(preview.sample); // past buyers lead
-    const input = { name: "Test offer", audience: "PAST_BUYERS" as const, endsAt: END, dailyTarget: 2 };
+  const day = (n: number) => new Date(NOW.getTime() + n * DAY);
+  const input = { name: "Test offer", audience: "PAST_BUYERS" as const, message: "Hello {name}, prices are open", dailyTarget: 2, daysEach: 7 };
+  const look = async (tab: "today" | "earlier" | "ordered" | "waiting", at = NOW) => {
+    const o = (await getOffer(offers[0], at))!;
+    const p = await getOfferProgress(o, at);
+    const page = await getOfferPage(o, p, { tab, pageSize: 200 }, at);
+    const ids = page.rows.map((r) => r.customerId);
+    expect(ids).toHaveLength(p[tab]); // a tab's count is always its list
+    return { p, ids, steps: page.steps };
+  };
+
+  it("day one opens only the biggest lapsed past buyers, and one offer runs at a time", async () => {
+    const [past, never, all] = await Promise.all((["PAST_BUYERS", "NEVER_ORDERED", "EVERYONE"] as const).map((a) => previewAudience(a, NOW)));
+    expect(past.sample.slice(0, 3)).toEqual([`Big ${TAG}`, `Mid ${TAG}`, `Small ${TAG}`]);
+    expect(all.shops).toBe(past.shops + never.shops);
+
     // A double tap: one offer, one refusal, no shop opened twice.
-    const both = await Promise.allSettled([openOffer(ADMIN, input, NOW), openOffer(ADMIN, input, NOW)]);
+    const both = await Promise.allSettled([startOffer(ADMIN, input, NOW), startOffer(ADMIN, input, NOW)]);
     const ok = both.filter((r) => r.status === "fulfilled");
-    offers.push(...ok.map((r) => r.value.id));
+    offers.push(...ok.map((r) => r.value.offer.id));
     expect(ok).toHaveLength(1);
-    expect(ok[0].value.shopCount).toBe(preview.shops);
-    await expect(openOffer(ADMIN, input, NOW)).rejects.toThrow("still running");
+    expect(ok[0].value.opened).toBe(2);
+    await expect(startOffer(ADMIN, input, NOW)).rejects.toThrow("still running");
 
-    for (const id of [S.big, S.mid, S.small]) expect(await sees(id)).toBe(true);
-    for (const id of [S.removed, S.blocked, S.never]) expect(await sees(id)).toBe(false);
+    for (const id of [S.big, S.mid]) expect(await sees(id)).toBe(true);
+    for (const id of [S.small, S.removed, S.blocked, S.never]) expect(await sees(id)).toBe(false);
     expect(await prisma.accessGrant.count({ where: { customerId: S.active } })).toBe(1); // untouched
-    expect(await prisma.accessGrant.count({ where: { customerId: S.big, grantedBy: offerGrantTag(offers[0]) } })).toBe(1);
+    const t = await look("today");
+    expect(t.ids).toEqual([S.big, S.mid]);
+    expect((await look("waiting")).ids[0]).toBe(S.small);
+    expect(t.p.waiting).toBe(past.shops - 2);
   });
 
-  it("today stays the same shops all day, ticks each step, and starts fresh tomorrow", async () => {
-    const live = (await getLiveOffer())!;
-    const T = { today: new Date(NOW.getTime() + 60_000), tomorrow: new Date(NOW.getTime() + DAY) };
-    const look = async (tab: "today" | "waiting" | "contacted" | "ordered", at: Date = T.today) => {
-      const p = await getOfferProgress(live, at);
-      const page = await getOfferPage(live, p, { tab, pageSize: 200 }, at);
-      const ids = page.rows.map((r) => r.customerId);
-      expect(ids).toHaveLength(p[tab]); // a tab's count is always its list
-      return { p, ids, steps: page.steps };
-    };
+  it("a day's shops open once, even when two people tap together", async () => {
+    await expect(openNextShops(offers[0], NOW)).rejects.toThrow("already open");
+    const both = await Promise.allSettled([openNextShops(offers[0], day(1)), openNextShops(offers[0], day(1))]);
+    expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rows = await prisma.accessOfferShop.findMany({ where: { offerId: offers[0] } });
+    expect(new Set(rows.map((r) => r.customerId)).size).toBe(rows.length);
+    const closes = new Map(rows.map((r) => [r.customerId, r.closesAt.getTime()]));
+    expect(closes.get(S.small)! - closes.get(S.big)!).toBe(DAY); // each batch has its own 7 days
+    expect((await look("today", day(1))).ids[0]).toBe(S.small);
+    expect((await look("earlier", day(1))).ids).toEqual([S.big, S.mid]); // yesterday's are out of "Today"
+  });
+
+  it("ticks each step, counts orders inside the shop's own days, and collects what shops say", async () => {
     const touch = (customerId: string, channel: "WHATSAPP" | "CALL" | "GROUP", note?: string) =>
-      logFollowUp(ADMIN, { customerId, channel, outcome: channel === "CALL" ? "OTHER" : "MESSAGED", note }, T.today);
-
-    expect((await look("today")).ids).toEqual([S.big, S.mid]); // pace 2, biggest first
+      logFollowUp(ADMIN, { customerId, channel, outcome: channel === "CALL" ? "OTHER" : "MESSAGED", note }, new Date(NOW.getTime() + 60_000));
+    await updateOfferMessage(offers[0], "Namaste {name}, prices khul gaye");
+    expect((await getOffer(offers[0]))!.message).toContain("Namaste");
     await touch(S.big, "WHATSAPP");
-    let t = await look("today");
-    expect(t.ids).toEqual([S.big, S.mid]); // still there: the call and group are to come
-    expect(t.steps).toEqual({ [S.big]: ["WHATSAPP"], [S.mid]: [] });
     await touch(S.big, "CALL", "Price is high. Wants black colour");
-    await touch(S.big, "GROUP");
     await touch(S.mid, "CALL", "Price is high");
-    t = await look("today");
-    expect([...t.steps[S.big]].sort()).toEqual(["CALL", "GROUP", "WHATSAPP"]);
-    expect(t.p).toMatchObject({ startedToday: 2, reached: 2, reachedOrdered: 0 });
-    expect((await look("waiting")).ids[0]).toBe(S.small); // not pulled into today
+    const e = await look("earlier", day(1));
+    expect([...e.steps![S.big]].sort()).toEqual(["CALL", "WHATSAPP"]);
+    expect(e.steps![S.mid]).toEqual(["CALL"]);
 
-    const next = await look("today", T.tomorrow);
-    expect(next.ids[0]).toBe(S.small);
-    expect(next.ids).not.toContain(S.big);
-    expect((await look("contacted", T.tomorrow)).ids).toEqual([S.big, S.mid]);
-
-    await order(S.big, 40_000, T.today, { deliveryChargePaise: 1_000 });
-    await autoExtendOnOrder(S.big);
-    const o = await look("ordered");
-    expect(o.ids).toEqual([S.big]);
-    expect(o.p).toMatchObject({ ordered: 1, orderValuePaise: 41_000, reached: 2, reachedOrdered: 1, startedToday: 2 });
-    expect((await look("today")).ids).toEqual([S.mid]); // the day's pace is used: no third shop
-    expect(o.p.waiting + o.p.ordered + (await look("today")).p.today).toBe(o.p.shops);
-  });
-
-  it("what shops said is counted per shop and listed newest first", async () => {
-    const f = await getOfferFeedback((await getLiveOffer())!);
+    const f = await getOfferFeedback((await getOffer(offers[0]))!);
     expect(f.topics).toEqual([{ label: "Price is high", shops: 2 }]);
-    expect(f.notes.map((n) => n.note)).toEqual(expect.arrayContaining(["Price is high. Wants black colour", "Price is high"]));
     expect(f.total).toBe(2);
+
+    await order(S.mid, 70_000, new Date(NOW.getTime() - 60_000)); // just before opening: not the offer's doing
+    await order(S.big, 40_000, new Date(NOW.getTime() + 120_000), { deliveryChargePaise: 1_000 });
+    await autoExtendOnOrder(S.big);
+    const o = await look("ordered", day(1));
+    expect(o.ids).toEqual([S.big]);
+    expect(o.p).toMatchObject({ ordered: 1, orderValuePaise: 41_000 });
+    expect(o.p.today + o.p.earlier + o.p.ordered).toBe(o.p.opened);
   });
 
-  it("ending early closes only what the offer opened; then a new one can start", async () => {
+  it("ending closes only what the offer opened; then a new one can start", async () => {
     await extendGrant(S.small, 5, ADMIN.adminId); // the team extended this one
     const { offer } = await endOffer(ADMIN, offers[0]);
     expect(offer.live).toBe(false);
@@ -208,10 +212,11 @@ describe("a price offer, start to finish", () => {
     expect(await status(S.mid)).toBe("EXPIRED");
     expect(await getLiveOffer()).toBeNull();
     await expect(endOffer(ADMIN, offers[0])).rejects.toThrow("already ended");
+    await expect(openNextShops(offers[0])).rejects.toThrow("already ended");
+    await expect(updateOfferMessage(offers[0], "Too late now")).rejects.toThrow("already ended");
 
-    const again = await openOffer(ADMIN, { name: "Second", audience: "NEVER_ORDERED", endsAt: END, dailyTarget: 25 });
-    offers.push(again.id);
-    expect(await sees(S.never)).toBe(true);
+    const again = await startOffer(ADMIN, { ...input, name: "Second", audience: "NEVER_ORDERED" });
+    offers.push(again.offer.id);
     expect(await sees(S.mid)).toBe(false);
   });
 });

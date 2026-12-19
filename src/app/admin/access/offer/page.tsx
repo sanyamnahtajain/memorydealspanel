@@ -13,6 +13,7 @@ import {
   getOfferFeedback,
   getOfferPage,
   getOfferProgress,
+  getStoreFacts,
   listOffers,
   previewAudience,
   type OfferAudiencePreview,
@@ -42,10 +43,11 @@ export default async function AdminOfferPage({
   await assertPermission(viewer, PERMISSIONS.CUSTOMERS_VIEW);
   const sp = await searchParams;
   const now = new Date();
-  const [offer, canManage, all] = await Promise.all([
+  const [offer, canManage, all, facts] = await Promise.all([
     sp.id ? getOffer(sp.id, now) : getLiveOffer(now),
     can(viewer, PERMISSIONS.CUSTOMERS_APPROVE),
     listOffers(now),
+    getStoreFacts(),
   ]);
   if (sp.id && !offer) notFound();
 
@@ -62,6 +64,7 @@ export default async function AdminOfferPage({
         tab={tab}
         shops={shops}
         feedback={feedback}
+        facts={facts}
         now={now.getTime()}
         canManage={canManage}
       />
@@ -72,6 +75,7 @@ export default async function AdminOfferPage({
     body = (
       <OfferSetup
         previews={Object.fromEntries(previews) as Record<OfferAudience, OfferAudiencePreview>}
+        facts={facts}
         defaultName={december ? "Christmas offer" : "Special offer"}
         now={now.getTime()}
       />
@@ -94,8 +98,8 @@ export default async function AdminOfferPage({
           title={offer ? offer.name : "Open prices for a few days"}
           description={
             offer
-              ? "Work through today's shops: message, call, group. Tomorrow brings the next ones."
-              : "Let shops whose access ended see prices again until a day you pick. Any order adds 30 more days."
+              ? "Open today's shops, then message and call each one. Tomorrow brings the next ones."
+              : "Each day, let the next few shops whose access ended see prices again. Any order adds 30 more days."
           }
         />
         {body}

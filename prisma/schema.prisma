@@ -258,28 +258,35 @@ model Customer {
   @@index([shopSummaryAt])
 }
 
-// A limited-time price opening ("Christmas offer"): the team picks an audience
-// whose access ended, prices open for all of them until `endsAt`, and the
-// offer page tracks who was messaged and who ordered. The price access itself
-// is ordinary AccessGrant rows with grantedBy = "system:offer:<id>".
+// A price offer ("Christmas offer"): each day the team opens prices for the next
+// few shops whose access had ended when the offer started; every shop gets its
+// own `daysEach` days. The access itself is ordinary AccessGrant rows with
+// grantedBy = "system:offer:<id>".
 model AccessOffer {
-  id            String            @id @default(auto()) @map("_id") @db.ObjectId
+  id            String              @id @default(auto()) @map("_id") @db.ObjectId
   name          String
   audience      AccessOfferAudience
+  // The WhatsApp text, with blanks like {name} filled in per shop
+  // (src/lib/access-offer.ts). The team can edit it while the offer runs.
+  message       String
   startsAt      DateTime
+  // When the latest opened shops close. Moves on with every day's opening.
   endsAt        DateTime
-  // How many new shops the team takes up per day (bulk sends risk a WhatsApp ban).
+  // Shops opened per day, kept small enough to message, call and follow up.
   dailyTarget   Int
-  shopCount     Int
+  daysEach      Int
+  // IST day (ISO of its midnight) last opened; "" = none. Claimed atomically,
+  // so two people tapping at once open one day's shops, not two.
+  lastOpenedDay String              @default("")
   // "live" while running, the offer's own id afterwards. The unique index is
   // what makes two offers at once impossible, even on a double tap.
-  openKey       String            @unique
-  createdById   String            @db.ObjectId
+  openKey       String              @unique
+  createdById   String              @db.ObjectId
   createdByName String
   endedAt       DateTime?
   endedByName   String?
   shops         AccessOfferShop[]
-  createdAt     DateTime          @default(now())
+  createdAt     DateTime            @default(now())
 
   @@index([createdAt])
 }
@@ -290,14 +297,16 @@ enum AccessOfferAudience {
   EVERYONE
 }
 
-// One shop in an offer. `rank` = message order, biggest past business first.
+// A shop whose prices an offer opened. Written on the day it is opened; shops
+// still waiting are simply those in the audience without a row.
 model AccessOfferShop {
   id         String      @id @default(auto()) @map("_id") @db.ObjectId
   offerId    String      @db.ObjectId
   offer      AccessOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
   customerId String      @db.ObjectId
   customer   Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  rank       Int
+  openedAt   DateTime
+  closesAt   DateTime
 
   @@unique([offerId, customerId])
   @@index([customerId])

@@ -1,31 +1,36 @@
-import { randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
 
+import { getEntryGate } from "@/server/auth/entry-gate";
 import { prisma } from "@/server/db";
 import { ejDate, ejNumber, fromEj } from "@/server/lib/ejson";
 import { UserFacingError } from "@/lib/user-facing-error";
 import { QUICK_NOTES, istDayStart } from "@/lib/access-board";
 import {
-  OFFER_MAX_SHOPS,
   OFFER_STEPS,
+  offerClosesAt,
   offerGrantTag,
   type OfferAudience,
   type OfferStep,
   type OfferTab,
+  type StoreFacts,
 } from "@/lib/access-offer";
 import { countShops, getShopEntries, shopFilter, type ShopPage } from "./access-board";
-import { cartSummaries } from "./cart-summary";
+import { getMinOrderValuePaise } from "./store-settings";
 import { PAYABLE_EXPR, ensureShopSummaries, refreshShopSummaries } from "./shop-summary";
 
 /**
- * Price offers: open prices for every shop in an audience until a set day,
- * then track who was messaged and who ordered.
+ * Price offers: each day, open prices for the next few shops of an audience;
+ * each gets its own days. Then track steps, orders and what shops say.
  *
- * Access stays the ordinary AccessGrant model — an offer only ADDS one tagged
- * grant per shop. So the price gate, the "prices stop in N days" banner, the
+ * Access stays the ordinary AccessGrant model — opening a shop only ADDS one
+ * tagged grant. So the price gate, the "prices stop in N days" banner, the
  * expiry sweep and "+30 days on order" all work unchanged; nobody's access can
  * get shorter; and ending early touches only grants the offer opened that
  * nothing has extended since.
+ *
+ * SCALE: no list of members is built up front. "Still waiting" is a filter on
+ * the shop summary (access ended before the offer started); opening a shop
+ * moves its access end past that point, which takes it out of the filter.
  */
 
 export class OfferError extends UserFacingError {}
@@ -36,30 +41,38 @@ export interface OfferInfo {
   id: string;
   name: string;
   audience: OfferAudience;
+  /** The WhatsApp text, with blanks. */
+  message: string;
   /** ISO. */
   startsAt: string;
-  /** ISO — the planned end (last moment of an IST day). */
+  /** ISO — when the latest opened shops close. */
   endsAt: string;
-  /** ISO — set when the team ended it before `endsAt`. */
+  /** ISO — set when the team ended it by hand. */
   endedAt: string | null;
-  /** New shops the team takes up per day. */
+  /** Shops opened per day, and how many days each one gets. */
   dailyTarget: number;
-  shopCount: number;
+  daysEach: number;
+  /** Today's shops were already opened. */
+  openedToday: boolean;
   live: boolean;
 }
 
 type OfferRow = Prisma.AccessOfferGetPayload<object>;
+
+const dayKey = (now: Date) => istDayStart(now).toISOString();
 
 function toInfo(o: OfferRow, now: Date): OfferInfo {
   return {
     id: o.id,
     name: o.name,
     audience: o.audience,
+    message: o.message,
     startsAt: o.startsAt.toISOString(),
     endsAt: o.endsAt.toISOString(),
     endedAt: o.endedAt?.toISOString() ?? null,
     dailyTarget: o.dailyTarget,
-    shopCount: o.shopCount,
+    daysEach: o.daysEach,
+    openedToday: o.lastOpenedDay === dayKey(now),
     live: !o.endedAt && o.endsAt.getTime() > now.getTime(),
   };
 }
@@ -85,15 +98,10 @@ export async function listOffers(now: Date = new Date(), take = 12): Promise<Off
 /* ------------------------------------------------------------------ */
 
 export interface OfferAudiencePreview {
-  /** Shops the offer would open (never more than OFFER_MAX_SHOPS). */
   shops: number;
-  /** Everyone in the group, including any beyond the limit. */
-  groupSize: number;
   /** What these shops bought before, all time. */
   pastValuePaise: number;
-  carts: number;
-  cartValuePaise: number;
-  /** The first few names in message order. */
+  /** The first few names in opening order. */
   sample: string[];
 }
 
@@ -103,68 +111,62 @@ const ORDERED: Record<OfferAudience, Prisma.InputJsonObject> = {
   EVERYONE: { ordersTotal: { $gte: 0 } },
 };
 
-/** Shops whose access ended ("Win back"), by whether they ever ordered. */
-function audienceFilter(audience: OfferAudience, now: Date): Prisma.InputJsonObject {
-  return {
-    ...shopFilter("winback", now),
-    status: { $in: ["APPROVED", "EXPIRED"] },
-    ...ORDERED[audience],
-  };
+/** Shops whose access ended ("Win back") by `at`, by whether they ever ordered. */
+function audienceFilter(audience: OfferAudience, at: Date): Prisma.InputJsonObject {
+  return { ...shopFilter("winback", at), status: { $in: ["APPROVED", "EXPIRED"] }, ...ORDERED[audience] };
 }
 
-/** Shops in an audience, in message order: biggest past business first, then
- *  (never ordered) whoever lost access most recently. */
-async function audienceShops(audience: OfferAudience, now: Date): Promise<{ id: string; name: string; value: number }[]> {
-  await ensureShopSummaries();
+/** Opening order: biggest past business first, then whoever lost access last. */
+const OPENING_ORDER = { ordersValuePaise: -1, accessEndsAt: -1, _id: 1 };
+
+async function nextShops(match: Prisma.InputJsonObject, skip: number, limit: number): Promise<{ id: string; name: string }[]> {
+  if (limit <= 0) return [];
   const raw = (await prisma.customer.aggregateRaw({
     pipeline: [
-      { $match: audienceFilter(audience, now) },
-      { $sort: { ordersValuePaise: -1, accessEndsAt: -1, _id: 1 } },
-      { $limit: OFFER_MAX_SHOPS },
-      { $project: { businessName: 1, ordersValuePaise: 1 } },
+      { $match: match },
+      { $sort: OPENING_ORDER },
+      { $skip: skip },
+      { $limit: limit },
+      { $project: { businessName: 1 } },
     ],
-  })) as unknown as { _id: unknown; businessName?: unknown; ordersValuePaise?: unknown }[];
-  return raw.map((r) => ({ id: String(fromEj(r._id)), name: String(r.businessName ?? ""), value: ejNumber(r.ordersValuePaise) }));
+  })) as unknown as { _id: unknown; businessName?: unknown }[];
+  return raw.map((r) => ({ id: String(fromEj(r._id)), name: String(r.businessName ?? "") }));
 }
 
 export async function previewAudience(audience: OfferAudience, now: Date = new Date()): Promise<OfferAudiencePreview> {
-  const shops = await audienceShops(audience, now);
-  const [carts, groupSize] = await Promise.all([
-    cartSummaries(shops.map((s) => s.id)),
-    shops.length < OFFER_MAX_SHOPS ? shops.length : countShops(audienceFilter(audience, now)),
+  await ensureShopSummaries();
+  const match = audienceFilter(audience, now);
+  const [first, sums] = await Promise.all([
+    nextShops(match, 0, 5),
+    prisma.customer.aggregateRaw({
+      pipeline: [{ $match: match }, { $group: { _id: null, shops: { $sum: 1 }, value: { $sum: "$ordersValuePaise" } } }],
+    }) as unknown as Promise<{ shops: unknown; value: unknown }[]>,
   ]);
   return {
-    shops: shops.length,
-    groupSize,
-    pastValuePaise: shops.reduce((n, s) => n + s.value, 0),
-    carts: carts.size,
-    cartValuePaise: [...carts.values()].reduce((n, c) => n + c.valuePaise, 0),
-    sample: shops.slice(0, 5).map((s) => s.name.trim()).filter(Boolean),
+    shops: ejNumber(sums[0]?.shops),
+    pastValuePaise: ejNumber(sums[0]?.value),
+    sample: first.map((s) => s.name.trim()).filter(Boolean),
   };
 }
 
 /* ------------------------------------------------------------------ */
-/* Open / end                                                          */
+/* Start / open a day / end                                            */
 /* ------------------------------------------------------------------ */
 
-export interface OpenOfferInput {
+export interface StartOfferInput {
   name: string;
   audience: OfferAudience;
-  endsAt: Date;
+  message: string;
   dailyTarget: number;
+  daysEach: number;
 }
 
-/**
- * Open prices for the audience — all its shops or none (one transaction).
- * The audience is worked out here, at this moment, never taken from the page.
- */
-export async function openOffer(
+/** Start an offer and open its first day's shops. */
+export async function startOffer(
   admin: { adminId: string; name: string },
-  input: OpenOfferInput,
+  input: StartOfferInput,
   now: Date = new Date(),
-): Promise<OfferInfo> {
-  if (input.endsAt.getTime() <= now.getTime()) throw new OfferError("Pick an end date in the future.");
-
+): Promise<{ offer: OfferInfo; opened: number }> {
   // An offer that ran its course still holds the "live" slot: hand it back.
   const held = await prisma.accessOffer.findUnique({ where: { openKey: LIVE_KEY } });
   if (held) {
@@ -173,36 +175,87 @@ export async function openOffer(
     }
     await prisma.accessOffer.update({ where: { id: held.id }, data: { openKey: held.id } });
   }
+  await ensureShopSummaries();
+  if ((await countShops(audienceFilter(input.audience, now))) === 0) {
+    throw new OfferError("No shop is in this group right now.");
+  }
 
-  const shops = await audienceShops(input.audience, now);
-  if (shops.length === 0) throw new OfferError("No shop is in this group right now.");
-
-  const id = randomBytes(12).toString("hex");
-  const ids = shops.map((s) => s.id);
+  let id: string;
   try {
-    const [offer] = await prisma.$transaction([
-      prisma.accessOffer.create({
-        data: {
-          id,
-          name: input.name,
-          audience: input.audience,
-          startsAt: now,
-          endsAt: input.endsAt,
-          dailyTarget: input.dailyTarget,
-          shopCount: ids.length,
-          openKey: LIVE_KEY,
-          createdById: admin.adminId,
-          createdByName: admin.name.trim() || "Admin",
-          endedAt: null,
-          createdAt: now,
-        },
+    const created = await prisma.accessOffer.create({
+      data: {
+        name: input.name,
+        audience: input.audience,
+        message: input.message,
+        startsAt: now,
+        endsAt: offerClosesAt(now, input.daysEach),
+        dailyTarget: input.dailyTarget,
+        daysEach: input.daysEach,
+        lastOpenedDay: "",
+        openKey: LIVE_KEY,
+        createdById: admin.adminId,
+        createdByName: admin.name.trim() || "Admin",
+        endedAt: null,
+        createdAt: now,
+      },
+      select: { id: true },
+    });
+    id = created.id;
+  } catch (error) {
+    // Two people tapped at once: the unique "live" slot let one through.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      throw new OfferError("Another offer was just started. Refresh to see it.");
+    }
+    throw error;
+  }
+  return openNextShops(id, now);
+}
+
+/**
+ * Open prices for today's shops: the next `dailyTarget` in line, each for its
+ * own `daysEach` days. Once per India-time day. A day nobody presses the button
+ * is simply skipped, and no shop loses days for it.
+ */
+export async function openNextShops(id: string, now: Date = new Date()): Promise<{ offer: OfferInfo; opened: number }> {
+  const offer = await prisma.accessOffer.findUnique({ where: { id } });
+  if (!offer) throw new OfferError("That offer no longer exists.");
+  if (!toInfo(offer, now).live) throw new OfferError("This offer has already ended.");
+  const today = dayKey(now);
+  const claimed = await prisma.accessOffer.updateMany({
+    where: { id, lastOpenedDay: { not: today }, endedAt: null },
+    data: { lastOpenedDay: today },
+  });
+  if (claimed.count === 0) throw new OfferError("Today's shops are already open.");
+
+  try {
+    await ensureShopSummaries();
+    const match = audienceFilter(offer.audience, offer.startsAt);
+    // A shop opened before should have left the filter. If its summary failed
+    // to refresh it would still be here, so check the rows too.
+    const ids: string[] = [];
+    for (let skip = 0; ids.length < offer.dailyTarget; skip += offer.dailyTarget) {
+      const next = (await nextShops(match, skip, offer.dailyTarget)).map((x) => x.id);
+      if (next.length === 0) break;
+      const had = await prisma.accessOfferShop.findMany({
+        where: { offerId: id, customerId: { in: next } },
+        select: { customerId: true },
+      });
+      const known = new Set(had.map((h) => h.customerId));
+      ids.push(...next.filter((c) => !known.has(c)).slice(0, offer.dailyTarget - ids.length));
+    }
+    if (ids.length === 0) throw new OfferError("Every shop in this offer has been opened.");
+
+    const closesAt = offerClosesAt(now, offer.daysEach);
+    const [updated] = await prisma.$transaction([
+      prisma.accessOffer.update({ where: { id }, data: { endsAt: closesAt } }),
+      prisma.accessOfferShop.createMany({
+        data: ids.map((customerId) => ({ offerId: id, customerId, openedAt: now, closesAt })),
       }),
-      prisma.accessOfferShop.createMany({ data: ids.map((customerId, rank) => ({ offerId: id, customerId, rank })) }),
       prisma.accessGrant.createMany({
         data: ids.map((customerId) => ({
           customerId,
           approvedAt: now,
-          expiresAt: input.endsAt,
+          expiresAt: closesAt,
           // Explicit null: the price gate matches `revokedAt: null`, and Mongo
           // does not match a field that is missing.
           revokedAt: null,
@@ -213,12 +266,10 @@ export async function openOffer(
       prisma.customer.updateMany({ where: { id: { in: ids }, status: "EXPIRED" }, data: { status: "APPROVED" } }),
     ]);
     await refreshShopSummaries(ids);
-    return toInfo(offer, now);
+    return { offer: toInfo(updated, now), opened: ids.length };
   } catch (error) {
-    // Two people tapped at once: the unique "live" slot let one through.
-    if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2002" || error.code === "P2034")) {
-      throw new OfferError("Another offer was just started. Refresh to see it.");
-    }
+    // Nothing was opened: give the day back so the button works again.
+    await prisma.accessOffer.update({ where: { id }, data: { lastOpenedDay: offer.lastOpenedDay } });
     throw error;
   }
 }
@@ -235,21 +286,30 @@ export async function endOffer(
 ): Promise<{ offer: OfferInfo; closed: number }> {
   const offer = await prisma.accessOffer.findUnique({ where: { id } });
   if (!offer) throw new OfferError("That offer no longer exists.");
-  if (offer.endedAt || offer.endsAt.getTime() <= now.getTime()) throw new OfferError("This offer has already ended.");
+  if (!toInfo(offer, now).live) throw new OfferError("This offer has already ended.");
 
-  const mine: Prisma.AccessGrantWhereInput = {
-    grantedBy: offerGrantTag(id),
-    revokedAt: null,
-    expiresAt: offer.endsAt,
-  };
-  const members = await prisma.accessOfferShop.findMany({ where: { offerId: id }, select: { customerId: true } });
+  const members = await prisma.accessOfferShop.findMany({
+    where: { offerId: id },
+    select: { customerId: true, closesAt: true },
+  });
   const ids = members.map((m) => m.customerId);
-  const [updated, closed] = await prisma.$transaction([
+  // One update per day's batch, so each shop is matched on ITS closing time.
+  const batches = new Map<number, string[]>();
+  for (const m of members) {
+    if (m.closesAt.getTime() <= now.getTime()) continue;
+    batches.set(m.closesAt.getTime(), [...(batches.get(m.closesAt.getTime()) ?? []), m.customerId]);
+  }
+  const [updated, ...closed] = await prisma.$transaction([
     prisma.accessOffer.update({
       where: { id },
       data: { endedAt: now, endedByName: admin.name.trim() || "Admin", openKey: id },
     }),
-    prisma.accessGrant.updateMany({ where: { ...mine, customerId: { in: ids } }, data: { expiresAt: now } }),
+    ...[...batches].map(([closesAt, customers]) =>
+      prisma.accessGrant.updateMany({
+        where: { grantedBy: offerGrantTag(id), revokedAt: null, expiresAt: new Date(closesAt), customerId: { in: customers } },
+        data: { expiresAt: now },
+      }),
+    ),
   ]);
 
   // Keep status in step with the grants (the nightly sweep would also do it).
@@ -263,7 +323,21 @@ export async function endOffer(
     data: { status: "EXPIRED" },
   });
   await refreshShopSummaries(ids);
-  return { offer: toInfo(updated, now), closed: closed.count };
+  return {
+    offer: toInfo(updated as OfferRow, now),
+    closed: (closed as { count: number }[]).reduce((n, c) => n + c.count, 0),
+  };
+}
+
+export async function updateOfferMessage(id: string, message: string): Promise<void> {
+  const done = await prisma.accessOffer.updateMany({ where: { id, endedAt: null }, data: { message } });
+  if (done.count === 0) throw new OfferError("This offer has already ended.");
+}
+
+/** What messages may quote from the store settings, read live. */
+export async function getStoreFacts(): Promise<StoreFacts> {
+  const [minOrderPaise, gate] = await Promise.all([getMinOrderValuePaise(), getEntryGate()]);
+  return { minOrderPaise, shopCode: gate.enabled && gate.code ? gate.code : null };
 }
 
 /* ------------------------------------------------------------------ */
@@ -271,28 +345,21 @@ export async function endOffer(
 /* ------------------------------------------------------------------ */
 
 export interface OfferProgress {
-  shops: number;
-  /** Not contacted and not ordered yet. */
-  waiting: number;
-  /** Today's batch still without an order: taken up today, plus the next in line. */
+  /** Shops opened so far = today + earlier + ordered. */
+  opened: number;
   today: number;
-  /** Taken up on an earlier day, still without an order. */
-  contacted: number;
+  earlier: number;
   ordered: number;
   orderValuePaise: number;
-  /** Shops first contacted today / ever, and how many of the latter ordered. */
-  startedToday: number;
-  reached: number;
-  reachedOrdered: number;
+  /** Not opened yet. 0 once the offer ended. */
+  waiting: number;
 }
 
 /**
- * One row per shop in the offer: when the team first contacted it since the
- * offer began, which steps are done, and whether it ordered while it ran.
+ * One row per opened shop: the steps done since it was opened, and whether it
+ * ordered before its own closing time.
  */
-function offerStages(offer: OfferInfo): Prisma.InputJsonValue[] {
-  const from = ejDate(new Date(offer.startsAt));
-  const to = ejDate(new Date(offer.endedAt ?? offer.endsAt));
+function openedStages(offer: OfferInfo): Prisma.InputJsonValue[] {
   return [
     { $match: { offerId: { $oid: offer.id } } },
     { $lookup: { from: "Customer", localField: "customerId", foreignField: "_id", pipeline: [{ $project: { status: 1 } }], as: "c" } },
@@ -302,92 +369,71 @@ function offerStages(offer: OfferInfo): Prisma.InputJsonValue[] {
         from: "Order",
         localField: "customerId",
         foreignField: "customerId",
+        let: { from: "$openedAt", to: "$closesAt" },
         pipeline: [
-          { $match: { status: { $ne: "CANCELLED" }, placedAt: { $gte: from, $lte: to } } },
+          {
+            $match: {
+              status: { $ne: "CANCELLED" },
+              $expr: { $and: [{ $gte: ["$placedAt", "$$from"] }, { $lte: ["$placedAt", "$$to"] }] },
+            },
+          },
           { $group: { _id: null, value: { $sum: PAYABLE_EXPR } } },
         ],
         as: "w",
       },
     },
     {
-      $lookup: {
-        from: "CustomerFollowUp",
-        localField: "customerId",
-        foreignField: "customerId",
-        pipeline: [
-          { $match: { createdAt: { $gte: from, $lte: to }, channel: { $in: [...OFFER_STEPS] } } },
-          { $group: { _id: null, first: { $min: "$createdAt" }, steps: { $addToSet: "$channel" } } },
-        ],
-        as: "f",
-      },
-    },
-    {
       $project: {
         _id: "$customerId",
-        rank: 1,
+        openedAt: 1,
+        closesAt: 1,
         value: { $ifNull: [{ $first: "$w.value" }, 0] },
         ordered: { $gt: [{ $size: "$w" }, 0] },
-        first: { $ifNull: [{ $first: "$f.first" }, null] },
-        steps: { $ifNull: [{ $first: "$f.steps" }, []] },
       },
     },
   ];
 }
 
 export async function getOfferProgress(offer: OfferInfo, now: Date = new Date()): Promise<OfferProgress> {
-  const one = (...all: Prisma.InputJsonValue[]) => ({ $sum: { $cond: [{ $and: all }, 1, 0] } });
-  const day = ejDate(istDayStart(now));
-  const reached = { $ne: ["$first", null] };
-  // `first` is null for an untouched shop, and null sorts before every date.
-  const today = { $gte: ["$first", day] };
+  await ensureShopSummaries();
   const open = { $not: ["$ordered"] };
-  const raw = (await prisma.accessOfferShop.aggregateRaw({
-    pipeline: [
-      ...offerStages(offer),
-      {
-        $group: {
-          _id: null,
-          shops: { $sum: 1 },
-          waiting: one(open, { $not: [reached] }),
-          startedOpen: one(open, today),
-          contacted: one(open, reached, { $not: [today] }),
-          ordered: one("$ordered"),
-          orderValuePaise: { $sum: "$value" },
-          startedToday: one(today),
-          reached: one(reached),
-          reachedOrdered: one(reached, "$ordered"),
+  const today = { $gte: ["$openedAt", ejDate(istDayStart(now))] };
+  const one = (...all: Prisma.InputJsonValue[]) => ({ $sum: { $cond: [{ $and: all }, 1, 0] } });
+  const [raw, waiting] = await Promise.all([
+    prisma.accessOfferShop.aggregateRaw({
+      pipeline: [
+        ...openedStages(offer),
+        {
+          $group: {
+            _id: null,
+            opened: { $sum: 1 },
+            today: one(open, today),
+            earlier: one(open, { $not: [today] }),
+            ordered: one("$ordered"),
+            orderValuePaise: { $sum: "$value" },
+          },
         },
-      },
-    ] as Prisma.InputJsonValue[],
-  })) as unknown as Record<string, unknown>[];
+      ] as Prisma.InputJsonValue[],
+    }) as unknown as Promise<Record<string, unknown>[]>,
+    offer.live ? countShops(audienceFilter(offer.audience, new Date(offer.startsAt))) : 0,
+  ]);
   const n = (k: string) => ejNumber(raw[0]?.[k]);
-  const waiting = n("waiting");
-  const startedToday = n("startedToday");
-  // A finished offer has no "next in line".
-  const next = offer.live ? Math.min(waiting, Math.max(0, offer.dailyTarget - startedToday)) : 0;
   return {
-    shops: n("shops"),
-    waiting,
-    today: n("startedOpen") + next,
-    contacted: n("contacted"),
+    opened: n("opened"),
+    today: n("today"),
+    earlier: n("earlier"),
     ordered: n("ordered"),
     orderValuePaise: n("orderValuePaise"),
-    startedToday,
-    reached: n("reached"),
-    reachedOrdered: n("reachedOrdered"),
+    waiting,
   };
 }
 
 export interface OfferPage extends ShopPage {
-  /** Steps already done for each shop on this page. */
-  steps: Record<string, OfferStep[]>;
+  /** Steps done per opened shop; null on "Not opened" (nothing to do yet). */
+  steps: Record<string, OfferStep[]> | null;
 }
 
-/**
- * One page of a shop tab. "Today" stays the same 25 all day (a shop does not
- * vanish after its message, because the call and the group message are still to
- * come) and starts fresh the next day.
- */
+/** One page of a shop tab. "Today" is the shops opened today, all day long. */
 export async function getOfferPage(
   offer: OfferInfo,
   progress: OfferProgress,
@@ -399,37 +445,54 @@ export async function getOfferPage(
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(Math.max(1, Math.trunc(q.page ?? 1)), pageCount);
   const skip = (page - 1) * pageSize;
-  const limit = Math.min(pageSize, total - skip);
-  if (limit <= 0) return { rows: [], steps: {}, total, page, pageCount, pageSize };
+  const pager = { total, page, pageCount, pageSize };
+  if (total === 0) return { rows: [], steps: {}, ...pager };
+
+  if (q.tab === "waiting") {
+    const next = await nextShops(audienceFilter(offer.audience, new Date(offer.startsAt)), skip, pageSize);
+    return { rows: await getShopEntries(next.map((x) => x.id), now), steps: null, ...pager };
+  }
 
   const day = ejDate(istDayStart(now));
-  const match: Record<typeof q.tab, Prisma.InputJsonObject> = {
-    today: { ordered: false, $or: [{ first: { $gte: day } }, { first: null }] },
-    waiting: { ordered: false, first: null },
-    contacted: { ordered: false, first: { $lt: day } },
-    ordered: { ordered: true },
+  // Rows are written in opening order, so `row` keeps the biggest buyers first.
+  const view: Record<typeof q.tab, { match: Prisma.InputJsonObject; sort: Prisma.InputJsonObject }> = {
+    today: { match: { ordered: false, openedAt: { $gte: day } }, sort: { row: 1 } },
+    // Soonest to close first: those are the last reminders to send.
+    earlier: { match: { ordered: false, openedAt: { $lt: day } }, sort: { closesAt: 1, row: 1 } },
+    ordered: { match: { ordered: true }, sort: { value: -1, row: 1 } },
   };
+  const stages = openedStages(offer);
   const raw = (await prisma.accessOfferShop.aggregateRaw({
     pipeline: [
-      ...offerStages(offer),
-      { $match: match[q.tab] },
-      // "Today": the ones already taken up, then the next in line to fill the day.
-      ...(q.tab === "today" ? [{ $set: { next: { $eq: ["$first", null] } } }] : []),
-      { $sort: q.tab === "today" ? { next: 1, rank: 1 } : q.tab === "ordered" ? { value: -1, rank: 1 } : { rank: 1 } },
-      ...(q.tab === "today" ? [{ $limit: total }, { $sort: { rank: 1 } }] : []),
+      stages[0],
+      { $set: { row: "$_id" } },
+      ...stages.slice(1, -1),
+      { $project: { ...(stages.at(-1) as { $project: Prisma.InputJsonObject }).$project, row: 1 } },
+      { $match: view[q.tab].match },
+      { $sort: view[q.tab].sort },
       { $skip: skip },
-      { $limit: limit },
-      { $project: { steps: 1 } },
+      { $limit: pageSize },
+      {
+        $lookup: {
+          from: "CustomerFollowUp",
+          localField: "_id",
+          foreignField: "customerId",
+          let: { from: "$openedAt" },
+          pipeline: [
+            { $match: { channel: { $in: [...OFFER_STEPS] }, $expr: { $gte: ["$createdAt", "$$from"] } } },
+            { $group: { _id: "$channel" } },
+          ],
+          as: "f",
+        },
+      },
+      { $project: { steps: "$f._id" } },
     ] as Prisma.InputJsonValue[],
   })) as unknown as { _id: unknown; steps: OfferStep[] }[];
   const ids = raw.map((r) => String(fromEj(r._id)));
   return {
     rows: await getShopEntries(ids, now),
     steps: Object.fromEntries(raw.map((r, i) => [ids[i], r.steps])),
-    total,
-    page,
-    pageCount,
-    pageSize,
+    ...pager,
   };
 }
 

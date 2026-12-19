@@ -9,7 +9,7 @@ import { AdminShell } from "@/components/shell/AdminShell";
 import { PageHeader } from "@/components/common";
 import { getAccessBoardCounts, getAccessBoardPage } from "@/server/services/access-board";
 import { getLiveOffer } from "@/server/services/access-offer";
-import { ACCESS_PAGE_SIZE, parseAccessView, parseContactFilter, plural, shortIstDate } from "@/lib/access-board";
+import { ACCESS_PAGE_SIZE, parseAccessView, parseContactFilter } from "@/lib/access-board";
 import { AccessBoardView } from "@/components/admin/access/AccessBoardView";
 
 export const metadata: Metadata = {
@@ -67,7 +67,9 @@ export default async function AdminAccessPage({
               </span>
               <span className="block text-xs text-muted-foreground">
                 {offer
-                  ? `${plural(offer.shopCount, "shop")}, prices open till ${shortIstDate(new Date(offer.endsAt))}`
+                  ? offer.openedToday
+                    ? "Today's shops are open. Message and call them."
+                    : "Today's shops aren't open yet"
                   : "Bring back shops whose access ended"}
               </span>
             </span>

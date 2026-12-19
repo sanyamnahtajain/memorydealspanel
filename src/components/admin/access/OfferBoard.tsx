@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Copy } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -13,22 +12,23 @@ import {
   OFFER_GOAL_PERCENT,
   OFFER_TABS,
   OFFER_TAB_LABEL,
-  offerGroupMessage,
-  offerMessage,
+  fillOfferMessage,
+  offerClosesAt,
   percent,
+  type StoreFacts,
   type OfferTab,
 } from "@/lib/access-offer";
-import { copyText } from "@/lib/clipboard";
-import { endOfferAction } from "@/server/actions/access-offer";
+import { endOfferAction, openNextShopsAction } from "@/server/actions/access-offer";
 import type { OfferFeedback, OfferInfo, OfferPage, OfferProgress } from "@/server/services/access-offer";
 
 import { CountTabs } from "./CountTabs";
 import { OfferFeedbackList } from "./OfferFeedbackList";
+import { OfferMessageSheet } from "./OfferMessageSheet";
 import { ShopList } from "./ShopList";
 
 /**
- * A price offer while it runs (and its result afterwards). The team works one
- * shared list: today's shops, each with three steps (message, call, group).
+ * A price offer while it runs (and its result afterwards). Each day the team
+ * opens the next shops and works that one shared list: message, call, group.
  */
 export function OfferBoard({
   offer,
@@ -36,6 +36,7 @@ export function OfferBoard({
   tab,
   shops,
   feedback,
+  facts,
   now,
   canManage,
 }: {
@@ -45,21 +46,25 @@ export function OfferBoard({
   /** The open tab's shops; null on "What shops say". */
   shops: OfferPage | null;
   feedback: OfferFeedback;
+  facts: StoreFacts;
   now: number;
   canManage: boolean;
 }) {
   const router = useRouter();
   const at = React.useMemo(() => new Date(now), [now]);
   const tabs = offer.live ? OFFER_TABS : OFFER_TABS.filter((t) => t !== "today");
-  const rate = percent(progress.reachedOrdered, progress.reached);
+  const rate = percent(progress.ordered, progress.opened);
+  const next = Math.min(progress.waiting, offer.dailyTarget);
 
-  async function copyGroupText() {
-    try {
-      await copyText(offerGroupMessage(offer, new Date()));
-      toast.success("Copied. Paste it in the group with your video.");
-    } catch {
-      toast.error("Couldn't copy. Please try again.");
+  async function openToday() {
+    const r = await openNextShopsAction({ id: offer.id }).catch(() => null);
+    if (!r || !r.ok) {
+      toast.error(r ? r.error : "No connection. Please try again.");
+      throw new Error("not opened");
     }
+    toast.success(`Prices are open for ${plural(r.opened, "shop")}.`);
+    router.replace(`/admin/access/offer?id=${offer.id}&tab=today`);
+    router.refresh();
   }
 
   async function end() {
@@ -81,20 +86,20 @@ export function OfferBoard({
           <div>
             <p className="text-sm font-medium">
               {offer.live
-                ? `Prices open till ${shortIstDate(new Date(offer.endsAt))}`
-                : `Ended ${shortIstDate(new Date(offer.endedAt ?? offer.endsAt))}`}
+                ? `${plural(progress.opened, "shop")} opened, ${progress.waiting} to go`
+                : `Ended ${shortIstDate(new Date(offer.endedAt ?? offer.endsAt))}. ${plural(progress.opened, "shop")} opened.`}
             </p>
             <p className="text-sm text-muted-foreground">
-              {progress.ordered > 0
-                ? `${plural(progress.ordered, "shop")} of ${progress.shops} ordered, worth ${compactRupees(progress.orderValuePaise)}`
-                : `${plural(progress.shops, "shop")}, no orders ${offer.live ? "yet" : "came in"}`}
+              {progress.ordered > 0 ? `Orders worth ${compactRupees(progress.orderValuePaise)}` : "No orders yet"}
             </p>
           </div>
+          <div className="flex gap-2">
+          {offer.live ? <OfferMessageSheet offer={offer} facts={facts} now={at} /> : null}
           {offer.live && canManage ? (
             <ConfirmSheet
               destructive
               title="End this offer now?"
-              description="Prices close for every shop that hasn't ordered. Shops that ordered, or that you extended yourself, keep their access."
+              description="Prices close for every opened shop that hasn't ordered, and no more shops open. Shops that ordered, or that you extended yourself, keep their access."
               confirmLabel="End offer"
               cancelLabel="Keep it running"
               onConfirm={end}
@@ -105,15 +110,16 @@ export function OfferBoard({
               }
             />
           ) : null}
+          </div>
         </div>
-        {progress.reached > 0 ? (
+        {progress.opened > 0 ? (
           <div className="space-y-1.5">
             <p className="text-sm">
-              {progress.reachedOrdered} of {plural(progress.reached, "contacted shop")} ordered ({rate}%). Goal: {OFFER_GOAL_PERCENT}%.
+              {progress.ordered} of {plural(progress.opened, "opened shop")} ordered ({rate}%). Goal: {OFFER_GOAL_PERCENT}%.
             </p>
             <div
               role="progressbar"
-              aria-label="Contacted shops that ordered"
+              aria-label="Opened shops that ordered"
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={rate}
@@ -124,10 +130,14 @@ export function OfferBoard({
             </div>
           </div>
         ) : null}
-        {offer.live ? (
-          <Button variant="outline" onClick={copyGroupText} className="h-11 w-full sm:w-auto">
-            <Copy aria-hidden /> Copy text for customer groups
-          </Button>
+        {offer.live && !offer.openedToday && next > 0 && canManage ? (
+          <ConfirmSheet
+            title={`Open prices for the next ${plural(next, "shop")}?`}
+            description={`Each can see prices and order till ${shortIstDate(offerClosesAt(at, offer.daysEach))}. Message and call them today.`}
+            confirmLabel="Open prices"
+            onConfirm={openToday}
+            trigger={<Button className="h-12 w-full text-base">Open today&apos;s {next}</Button>}
+          />
         ) : null}
       </section>
 
@@ -150,8 +160,8 @@ export function OfferBoard({
         <ShopList
           rows={shops.rows}
           now={at}
-          steps={shops.steps}
-          message={offer.live ? (e, now) => offerMessage(offer, e, now) : undefined}
+          steps={shops.steps ?? undefined}
+          message={shops.steps && offer.live ? (e, now) => fillOfferMessage(offer.message, e, facts, now) : undefined}
         />
       )}
       {shops && shops.pageCount > 1 ? (
@@ -163,10 +173,8 @@ export function OfferBoard({
 
 function emptyText(tab: OfferTab, p: OfferProgress, offer: OfferInfo): { title: string; description?: string } {
   if (tab === "ordered") return { title: offer.live ? "No orders yet" : "No shop ordered during this offer" };
-  if (tab === "contacted") return { title: "Nothing from earlier days", description: "Shops you contact today move here tomorrow if they haven't ordered." };
-  if (p.waiting === 0) return { title: "Every shop has been contacted" };
-  return {
-    title: "Every shop for today has ordered",
-    description: `The next ${Math.min(p.waiting, offer.dailyTarget)} show up here tomorrow. Spreading them out keeps your WhatsApp number safe.`,
-  };
+  if (tab === "earlier") return { title: "Nothing from earlier days", description: "Today's shops move here tomorrow if they haven't ordered." };
+  if (tab === "waiting" || (p.waiting === 0 && !offer.openedToday)) return { title: "Every shop has been opened" };
+  if (offer.openedToday) return { title: "Every shop opened today has ordered" };
+  return { title: "Today's shops aren't open yet", description: "Open them when the team is ready to message and call." };
 }

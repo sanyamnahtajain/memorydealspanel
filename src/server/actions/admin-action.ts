@@ -12,7 +12,7 @@ import type { Permission } from "@/lib/permissions";
  * with a sentence a person can read. Never throws to the client.
  */
 
-export type ActionResult<T = Record<string, never>> = ({ ok: true } & T) | { ok: false; error: string };
+export type ActionResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
 export async function adminAction<T>(
   name: string,
