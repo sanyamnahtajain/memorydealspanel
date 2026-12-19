@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmSheet } from "@/components/common";
+import { ChoiceChips } from "@/components/common/ChoiceChips";
 import { DayStrip, dayKeyLabel, istDateKey } from "@/components/common/DayStrip";
 import { compactRupees, plural } from "@/lib/access-board";
 import {
@@ -21,6 +22,7 @@ import {
   OFFER_MAX_DAYS,
   daysToMessage,
   type OfferAudience,
+  type OfferSender,
 } from "@/lib/access-offer";
 import { openOfferAction } from "@/server/actions/access-offer";
 import type { OfferAudiencePreview } from "@/server/services/access-offer";
@@ -28,10 +30,15 @@ import type { OfferAudiencePreview } from "@/server/services/access-offer";
 /** Start a price offer: who, until when, how many messages a day, then open. */
 export function OfferSetup({
   previews,
+  staff,
+  me,
   defaultName,
   now,
 }: {
   previews: Record<OfferAudience, OfferAudiencePreview>;
+  /** Staff who can be given a list, and the one looking at this page. */
+  staff: OfferSender[];
+  me: string;
   defaultName: string;
   now: number;
 }) {
@@ -40,15 +47,17 @@ export function OfferSetup({
   const [name, setName] = React.useState(defaultName);
   const [audience, setAudience] = React.useState<OfferAudience>("PAST_BUYERS");
   const [endDay, setEndDay] = React.useState(() => istDateKey(at, OFFER_DEFAULT_DAYS));
-  const [perDay, setPerDay] = React.useState<number>(DEFAULT_DAILY_TARGET);
+  const [senderIds, setSenderIds] = React.useState<string[]>([me]);
+  const [perDay, setPerDay] = React.useState<(typeof DAILY_TARGETS)[number]>(DEFAULT_DAILY_TARGET);
 
   const p = previews[audience];
   const days = endDay ? Array.from({ length: OFFER_MAX_DAYS + 1 }, (_, i) => i).find((i) => istDateKey(at, i) === endDay)! + 1 : 0;
-  const reach = Math.min(p.shops, perDay * days);
-  const ready = p.shops > 0 && name.trim().length >= 3 && Boolean(endDay);
+  const teamPerDay = perDay * senderIds.length;
+  const reach = Math.min(p.shops, teamPerDay * days);
+  const ready = p.shops > 0 && name.trim().length >= 3 && Boolean(endDay) && senderIds.length > 0;
 
   async function open() {
-    const r = await openOfferAction({ name, audience, endDay, dailyTarget: perDay }).catch(() => null);
+    const r = await openOfferAction({ name, audience, endDay, senderIds, dailyTarget: perDay }).catch(() => null);
     if (!r || !r.ok) {
       toast.error(r ? r.error : "No connection. Please try again.");
       throw new Error("not opened");
@@ -123,31 +132,36 @@ export function OfferSetup({
       </div>
 
       <div className="space-y-2">
-        <p id="offer-pace" className="text-sm font-medium">
-          Messages per day
+        <p className="text-sm font-medium">Who sends the messages</p>
+        <ChoiceChips
+          multiple
+          label="Who sends the messages"
+          options={staff.map((x) => ({ value: x.adminId, label: x.name }))}
+          value={senderIds}
+          onToggle={(id) => setSenderIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]))}
+        />
+        <p className="text-xs text-muted-foreground">
+          {senderIds.length > 1
+            ? "Everyone gets their own list, so no shop is messaged twice."
+            : senderIds.length === 1
+              ? "Pick more people to share the list."
+              : "Pick at least one person."}
         </p>
-        <div role="radiogroup" aria-labelledby="offer-pace" className="flex gap-2">
-          {DAILY_TARGETS.map((n) => (
-            <button
-              key={n}
-              type="button"
-              role="radio"
-              aria-checked={n === perDay}
-              onClick={() => setPerDay(n)}
-              className={cn(
-                "h-11 flex-1 rounded-lg border text-sm font-medium tabular-nums outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
-                n === perDay ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background hover:bg-muted",
-              )}
-            >
-              {n}
-            </button>
-          ))}
-        </div>
+      </div>
+
+      <div className="space-y-2">
+        <p className="text-sm font-medium">Messages per day{senderIds.length > 1 ? ", each" : ""}</p>
+        <ChoiceChips
+          label="Messages per day"
+          options={DAILY_TARGETS.map((n) => ({ value: n, label: String(n) }))}
+          value={[perDay]}
+          onToggle={setPerDay}
+        />
         {ready ? (
           <p className={cn("text-sm", reach < p.shops ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground")}>
             {reach < p.shops
-              ? `At ${perDay} a day you reach ${reach} of ${p.shops} shops before prices close. The biggest buyers come first.`
-              : `Everyone is messaged in ${plural(daysToMessage(p.shops, perDay), "day")}, biggest buyers first.`}
+              ? `At ${teamPerDay} a day you reach ${reach} of ${p.shops} shops before prices close. The biggest buyers come first.`
+              : `Everyone is messaged in ${plural(daysToMessage(p.shops, teamPerDay), "day")}, biggest buyers first.`}
           </p>
         ) : null}
       </div>

@@ -14,7 +14,9 @@ import {
   getOfferProgress,
   leftToday,
   listOffers,
+  listPossibleSenders,
   previewAudience,
+  totalProgress,
   type OfferAudiencePreview,
 } from "@/server/services/access-offer";
 import { AdminShell } from "@/components/shell/AdminShell";
@@ -36,7 +38,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminOfferPage({
   searchParams,
 }: {
-  searchParams: Promise<{ id?: string; tab?: string; page?: string }>;
+  searchParams: Promise<{ id?: string; list?: string; tab?: string; page?: string }>;
 }) {
   const viewer = await requireAdminPage();
   await assertPermission(viewer, PERMISSIONS.CUSTOMERS_VIEW);
@@ -51,27 +53,38 @@ export default async function AdminOfferPage({
 
   let body: React.ReactNode;
   if (offer) {
-    const progress = await getOfferProgress(offer, now);
+    const lists = await getOfferProgress(offer, now);
+    // Open on the viewer's own list; `?list=` shows a colleague's (to help out).
+    const mine = offer.senders.findIndex((x) => x.adminId === viewer.adminId);
+    const picked = sp.list !== undefined && lists[Number(sp.list)] ? Number(sp.list) : Math.max(0, mine);
     const asked = parseOfferTab(sp.tab);
     const tab = !offer.live && asked === "today" ? "ordered" : asked;
-    const list = await getOfferPage(offer, progress, { tab, page: Number(sp.page) || 1 }, now);
+    const { total: rowTotal, ...shops } = await getOfferPage(offer, lists, { list: picked, tab, page: Number(sp.page) || 1 }, now);
     body = (
       <OfferBoard
         offer={offer}
-        progress={progress}
-        leftToday={leftToday(offer, progress)}
+        total={totalProgress(lists)}
+        lists={lists}
+        list={picked}
+        leftToday={leftToday(offer, lists[picked])}
         tab={tab}
-        {...list}
+        {...shops}
+        rowTotal={rowTotal}
         now={now.getTime()}
         canManage={canManage}
       />
     );
   } else if (canManage) {
-    const previews = await Promise.all(OFFER_AUDIENCES.map(async (a) => [a, await previewAudience(a, now)] as const));
+    const [staff, previews] = await Promise.all([
+      listPossibleSenders(),
+      Promise.all(OFFER_AUDIENCES.map(async (a) => [a, await previewAudience(a, now)] as const)),
+    ]);
     const december = shortIstDate(now).endsWith("Dec");
     body = (
       <OfferSetup
         previews={Object.fromEntries(previews) as Record<OfferAudience, OfferAudiencePreview>}
+        staff={staff}
+        me={viewer.adminId}
         defaultName={december ? "Christmas offer" : "Special offer"}
         now={now.getTime()}
       />

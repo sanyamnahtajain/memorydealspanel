@@ -4,7 +4,16 @@ import { prisma } from "@/server/db";
 import { offerGrantTag } from "@/lib/access-offer";
 import { approveRequest, autoExtendOnOrder, computeCustomerPriceAccess, extendGrant, revokeGrant } from "./access";
 import { logFollowUp } from "./access-board";
-import { endOffer, getLiveOffer, getOfferPage, getOfferProgress, leftToday, openOffer, previewAudience } from "./access-offer";
+import {
+  endOffer,
+  getLiveOffer,
+  getOfferPage,
+  getOfferProgress,
+  leftToday,
+  openOffer,
+  previewAudience,
+  totalProgress,
+} from "./access-offer";
 import { cartSummaries } from "./cart-summary";
 import { orderPayablePaise } from "./orders";
 import { refreshShopSummaries } from "./shop-summary";
@@ -54,9 +63,17 @@ const status = async (id: string) => (await prisma.customer.findUniqueOrThrow({ 
 const sees = async (id: string) => (await status(id)) === "APPROVED" && (await computeCustomerPriceAccess(id, new Date()));
 
 const S: Record<string, string> = {};
+const staff: string[] = []; // Raghav, Neeraj; then one without permission
 let preexistingLive: { id: string; openKey: string } | null = null;
 
 beforeAll(async () => {
+  for (const [name, permissions] of [["Raghav", ["customers.view"]], ["Neeraj", ["customers.view"]], ["Nobody", []]] as const) {
+    const role = await prisma.role.create({ data: { name: `${name} ${TAG}`, permissions: [...permissions] } });
+    const a = await prisma.admin.create({
+      data: { name, email: `${name}-${TAG}@test.local`.toLowerCase(), passwordHash: "x", isActive: true, roleId: role.id },
+    });
+    staff.push(a.id);
+  }
   // Park a dev offer that happens to be running, and put it back afterwards.
   preexistingLive = await prisma.accessOffer.findUnique({ where: { openKey: "live" }, select: { id: true, openKey: true } });
   if (preexistingLive) await prisma.accessOffer.update({ where: { id: preexistingLive.id }, data: { openKey: preexistingLive.id } });
@@ -81,6 +98,8 @@ afterAll(async () => {
   await prisma.order.deleteMany({ where: { customerId: { in: made } } });
   await prisma.accessGrant.deleteMany({ where: { customerId: { in: made } } });
   await prisma.customer.deleteMany({ where: { id: { in: made } } });
+  await prisma.admin.deleteMany({ where: { id: { in: staff } } });
+  await prisma.role.deleteMany({ where: { name: { endsWith: TAG } } });
   await refreshShopSummaries(touched.map((t) => t.customerId));
   if (preexistingLive) await prisma.accessOffer.update({ where: { id: preexistingLive.id }, data: { openKey: "live" } });
 });
@@ -128,7 +147,9 @@ describe("a price offer, start to finish", () => {
     const [never, all] = await Promise.all([previewAudience("NEVER_ORDERED", NOW), previewAudience("EVERYONE", NOW)]);
     expect(all.groupSize).toBe(preview.groupSize + never.groupSize);
     expect(all.sample.slice(0, preview.sample.length)).toEqual(preview.sample); // past buyers lead
-    const input = { name: "Test offer", audience: "PAST_BUYERS" as const, endsAt: END, dailyTarget: 2 };
+    const input = { name: "Test offer", audience: "PAST_BUYERS" as const, endsAt: END, senderIds: staff.slice(0, 2), dailyTarget: 1 };
+    // Someone who can't see customers can't be given a list of them.
+    await expect(openOffer(ADMIN, { ...input, senderIds: [staff[2]] }, NOW)).rejects.toThrow("at least one person");
     // A double tap: one offer, one refusal, no shop opened twice.
     const both = await Promise.allSettled([openOffer(ADMIN, input, NOW), openOffer(ADMIN, input, NOW)]);
     const ok = both.filter((r) => r.status === "fulfilled");
@@ -143,25 +164,35 @@ describe("a price offer, start to finish", () => {
     expect(await prisma.accessGrant.count({ where: { customerId: S.big, grantedBy: offerGrantTag(offers[0]) } })).toBe(1);
   });
 
-  it("today's list is the next biggest, up to the pace; contact and orders move shops on", async () => {
+  it("everyone gets their own list, up to the pace; contact and orders move shops on", async () => {
     const live = (await getLiveOffer())!;
-    const look = async (tab: "today" | "messaged" | "ordered") => {
-      const p = await getOfferProgress(live);
-      return { p, left: leftToday(live, p), ids: (await getOfferPage(live, p, { tab })).rows.map((r) => r.customerId) };
+    expect(live.senders.map((x) => x.name)).toEqual(["Raghav", "Neeraj"]);
+    const look = async (list: number, tab: "today" | "waiting" | "messaged" | "ordered") => {
+      const lists = await getOfferProgress(live);
+      const rows = (await getOfferPage(live, lists, { list, tab, pageSize: 200 })).rows;
+      return { p: lists[list], all: totalProgress(lists), left: leftToday(live, lists[list]), ids: rows.map((r) => r.customerId) };
     };
-    expect(await look("today")).toMatchObject({ left: 2, ids: [S.big, S.mid] });
+    // Dealt out one by one, biggest first: big → Raghav, mid → Neeraj, small → Raghav.
+    expect(await look(0, "today")).toMatchObject({ left: 1, ids: [S.big] });
+    expect(await look(1, "today")).toMatchObject({ left: 1, ids: [S.mid] });
+    const [a, b] = [await look(0, "waiting"), await look(1, "waiting")];
+    expect(a.ids.slice(0, 2)).toEqual([S.big, S.small]);
+    expect(a.ids.filter((id) => b.ids.includes(id))).toEqual([]); // nobody on two lists
+    expect(a.ids.length + b.ids.length).toBe(live.shopCount); // nobody missing
+
     await logFollowUp(ADMIN, { customerId: S.big, channel: "WHATSAPP", outcome: "MESSAGED" });
-    expect(await look("today")).toMatchObject({ left: 1, ids: [S.mid] });
-    expect((await look("messaged")).ids).toEqual([S.big]);
+    expect(await look(0, "today")).toMatchObject({ left: 0, ids: [] }); // Raghav's pace is used up
+    expect(await look(1, "today")).toMatchObject({ left: 1, ids: [S.mid] }); // Neeraj's isn't
+    expect((await look(0, "messaged")).ids).toEqual([S.big]);
     await logFollowUp(ADMIN, { customerId: S.mid, channel: "CALL", outcome: "WILL_ORDER" });
-    expect(await look("today")).toMatchObject({ left: 0, ids: [] }); // the day's pace is used up
 
     await order(S.big, 40_000, new Date(), { deliveryChargePaise: 1_000 });
     await autoExtendOnOrder(S.big);
-    const o = await look("ordered");
+    const o = await look(0, "ordered");
     expect(o.ids).toEqual([S.big]);
-    expect(o.p).toMatchObject({ ordered: 1, orderValuePaise: 41_000, messaged: 1, contactedToday: 2 });
-    expect(o.p.waiting + o.p.messaged + o.p.ordered).toBe(o.p.shops);
+    expect(o.p).toMatchObject({ ordered: 1, orderValuePaise: 41_000, messaged: 0, contactedToday: 1 });
+    expect(o.all).toMatchObject({ shops: live.shopCount, ordered: 1, messaged: 1, contactedToday: 2 });
+    expect(o.all.waiting + o.all.messaged + o.all.ordered).toBe(o.all.shops);
   });
 
   it("ending early closes only what the offer opened; then a new one can start", async () => {
@@ -175,7 +206,7 @@ describe("a price offer, start to finish", () => {
     expect(await getLiveOffer()).toBeNull();
     await expect(endOffer(ADMIN, offers[0])).rejects.toThrow("already ended");
 
-    const again = await openOffer(ADMIN, { name: "Second", audience: "NEVER_ORDERED", endsAt: END, dailyTarget: 25 });
+    const again = await openOffer(ADMIN, { name: "Second", audience: "NEVER_ORDERED", endsAt: END, senderIds: [staff[0]], dailyTarget: 25 });
     offers.push(again.id);
     expect(await sees(S.never)).toBe(true);
     expect(await sees(S.mid)).toBe(false);
