@@ -38,7 +38,7 @@ import {
   ReviewLevelPill,
   AccessReviewLine,
   AccessReviewNotice,
-  LastContactLine,
+  ShopSignals,
   OverrideReasonField,
   useApprovalGuard,
 } from "@/components/admin/requests/AccessReview";
@@ -616,9 +616,7 @@ function SnoozedList({
               {request.review ? (
                 <>
                   <AccessReviewLine review={request.review} className="mt-2" />
-                  {request.review.history.lastFollowUp ? (
-                    <LastContactLine followUp={request.review.history.lastFollowUp} className="mt-1.5" />
-                  ) : null}
+                  <ShopSignals history={request.review?.history} className="mt-1.5" />
                 </>
               ) : null}
             </div>
@@ -795,9 +793,7 @@ function RenewalsList({
                 {item.review ? (
                   <>
                     <AccessReviewLine review={item.review} className="mt-2" showNow={false} />
-                    {item.review.history.lastFollowUp ? (
-                      <LastContactLine followUp={item.review.history.lastFollowUp} className="mt-1.5" />
-                    ) : null}
+                    <ShopSignals history={item.review?.history} className="mt-1.5" />
                   </>
                 ) : null}
               </div>

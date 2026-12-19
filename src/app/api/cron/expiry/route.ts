@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { expireDueGrants } from "@/server/services/access";
+import { refreshAllShopSummaries } from "@/server/services/shop-summary";
 import { writeAudit } from "@/server/security/audit";
 import { isCronAuthorized } from "@/server/security/cron-auth";
 
@@ -28,12 +29,17 @@ import { isCronAuthorized } from "@/server/security/cron-auth";
 
 export const dynamic = "force-dynamic";
 
+/** The summary pass walks every shop; give it room as the list grows. */
+export const maxDuration = 300;
+
 
 
 interface ExpirySummary {
   ok: true;
   /** Customers transitioned APPROVED -> EXPIRED this run. */
   expiredCustomers: number;
+  /** Shops whose summary was recomputed (0 = that pass failed; see the logs). */
+  summarisedShops: number;
   /** ISO timestamp the sweep ran at. */
   ranAt: string;
 }
@@ -61,9 +67,19 @@ export async function GET(request: Request): Promise<Response> {
     );
   }
 
+  // Repairs any shop summary a failed refresh left behind. Its own try: the
+  // expiry sweep above is the part that must be reported.
+  let summarisedShops = 0;
+  try {
+    summarisedShops = await refreshAllShopSummaries();
+  } catch (error) {
+    console.error("[cron/expiry] shop summary pass failed:", error);
+  }
+
   const summary: ExpirySummary = {
     ok: true,
     expiredCustomers: expired,
+    summarisedShops,
     ranAt: now.toISOString(),
   };
 

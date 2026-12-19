@@ -131,6 +131,15 @@ export interface FollowUpSummary {
   nextAt: string | null;
 }
 
+/** What a shop has waiting in its cart, at today's list price. */
+export interface CartSummary {
+  valuePaise: number;
+  /** Cart lines (different products), not pieces. */
+  lines: number;
+  /** ISO — when the shop last changed its cart. */
+  updatedAt: string;
+}
+
 export interface AccessBoardEntry {
   customerId: string;
   businessName: string;
@@ -145,6 +154,8 @@ export interface AccessBoardEntry {
   orders30: number;
   valueTotalPaise: number;
   lastOrderAt: string | null;
+  /** Null when the cart is empty (or nothing in it can be bought any more). */
+  cart: CartSummary | null;
   /** A renewal request is waiting (pending or parked for later). */
   renewalRequested: boolean;
   /** The latest follow-up, and how many there were in all. */
@@ -251,6 +262,7 @@ export function copyLine(view: AccessView, e: AccessBoardEntry, index: number): 
   } else if (!e.expiresAt && view === "active") {
     parts.push("never expires");
   }
+  if (e.cart) parts.push(`cart ${compactRupees(e.cart.valuePaise)}`);
   if (view === "due" && e.lastFollowUp) parts.push(OUTCOME_LABEL[e.lastFollowUp.outcome].toLowerCase());
   return `${index + 1}. ${e.businessName.trim()}${city}${parts.length ? ` — ${parts.join(", ")}` : ""}`;
 }
@@ -261,6 +273,16 @@ export function copyableList(view: AccessView, entries: readonly AccessBoardEntr
   const lines = entries.map((e, i) => copyLine(view, e, i));
   const more = total > entries.length ? [`…and ${total - entries.length} more`] : [];
   return [head, ...lines, ...more].join("\n");
+}
+
+/** A cart nobody touched for this long is shown as old. */
+export const OLD_CART_DAYS = 30;
+
+/** "Cart ₹1.3 L · 12 products · 2h ago" (or "· old, 12 Oct"). */
+export function cartLine(cart: CartSummary, now: Date): string {
+  const old = now.getTime() - new Date(cart.updatedAt).getTime() > OLD_CART_DAYS * DAY_MS;
+  const when = agoLabel(cart.updatedAt, now);
+  return `Cart ${compactRupees(cart.valuePaise)} · ${plural(cart.lines, "product")} · ${old ? `old, ${when}` : when}`;
 }
 
 /** "Last order 12 Nov" / "Never ordered". */

@@ -65,6 +65,8 @@ const ACTION_SENTENCES: Record<string, string> = {
   "access.snooze": "Moved a request to Later",
   "access.unsnooze": "Brought a request back from Later",
   "access.renewalrequest": "Asked to renew access",
+  "access.offeropen": "Opened prices for an offer",
+  "access.offerend": "Ended a price offer early",
 };
 
 /**

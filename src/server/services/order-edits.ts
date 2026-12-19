@@ -1,5 +1,6 @@
 import type { OrderStatus, Prisma } from "@prisma/client";
 
+import { refreshShopSummaries } from "@/server/services/shop-summary";
 import { prisma } from "@/server/db";
 import { formatPaise } from "@/lib/money";
 import { resolveEffectiveAllocation } from "@/lib/allocation";
@@ -810,6 +811,7 @@ export async function applyOrderEdit(
     }
     throw error;
   }
+  await refreshShopSummaries([row.customerId]);
 
   return {
     ok: true,

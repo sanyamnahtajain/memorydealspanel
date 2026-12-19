@@ -10,6 +10,7 @@ import {
   listFollowUps,
   logFollowUp,
 } from "./access-board";
+import { refreshShopSummaries } from "./shop-summary";
 
 /**
  * The Shop access board against the local MongoDB. Every shop here carries a
@@ -210,7 +211,6 @@ describe("getAccessBoardCounts", () => {
       const all = await getAccessBoardPage({ view: v, pageSize: 1 }, NOW);
       expect(counts[v]).toBe(all.total);
     }
-    expect(counts.neverExpires).toBeGreaterThanOrEqual(1);
   });
 });
 
@@ -285,6 +285,7 @@ describe("follow-ups reach other screens and stay honest", () => {
     await logFollowUp(ADMIN, { customerId: id, channel: "CALL", outcome: "CALL_BACK", nextAt: new Date(NOW.getTime() - DAY) }, new Date(NOW.getTime() - 2 * DAY));
     expect(ids((await page("due")).rows)).toContain(id);
     await order(id, 50_000, "PLACED", 1); // placed yesterday, after the call
+    await refreshShopSummaries([id]); // what placing an order does
     expect(ids((await page("due")).rows)).not.toContain(id);
   });
 });

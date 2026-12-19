@@ -16,7 +16,7 @@
  */
 
 import { formatPaise } from "@/lib/money";
-import type { FollowUpSummary } from "@/lib/access-board";
+import type { CartSummary, FollowUpSummary } from "@/lib/access-board";
 
 /** Tunables in one place. Change here; every screen and the server follow. */
 export const ACCESS_REVIEW_POLICY = {
@@ -82,6 +82,8 @@ export interface AccessHistory {
    * nobody has contacted the shop yet.
    */
   lastFollowUp: FollowUpSummary | null;
+  /** What is waiting in the cart; null when it is empty. */
+  cart: CartSummary | null;
 }
 
 export type AccessReviewLevel =
@@ -131,6 +133,7 @@ export const EMPTY_HISTORY: AccessHistory = {
   trail: [],
   trailEarlier: 0,
   lastFollowUp: null,
+  cart: null,
 };
 
 /**

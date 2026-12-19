@@ -17,10 +17,12 @@ import {
 
 import { cn } from "@/lib/utils";
 import { formatPaise } from "@/lib/money";
-import { followUpLine, type FollowUpSummary } from "@/lib/access-board";
+import { followUpLine } from "@/lib/access-board";
+import { CartLine } from "@/components/admin/access/CartLine";
 import {
   agoLabel,
   OVERRIDE_REASON_MIN,
+  type AccessHistory,
   type AccessReview,
   type TrailEvent,
   type AccessReviewLevel,
@@ -281,9 +283,7 @@ export function AccessReviewNotice({
       {review.advice ? (
         <p className="mt-2 text-xs font-medium text-muted-foreground">{review.advice}</p>
       ) : null}
-      {review.history.lastFollowUp ? (
-        <LastContactLine followUp={review.history.lastFollowUp} className="mt-2" />
-      ) : null}
+      <ShopSignals history={review.history} className="mt-2" />
       <div className="mt-3 space-y-3">
         <ReviewStats review={review} />
         {review.history.trail.length + (showNow ? 1 : 0) >= 2 ? (
@@ -295,26 +295,35 @@ export function AccessReviewNotice({
 }
 
 /**
- * "Last contact: Call by Raj · 2h ago · Will order — “after stock check”" —
- * the team's latest call or WhatsApp to the shop (Shop access follow-ups),
- * so whoever decides a request knows what was already said. The relative
- * time is computed on each render, so it is exempt from hydration matching.
+ * What the team should know before deciding or calling, beyond orders: the
+ * cart the shop has waiting, and the last call or WhatsApp. Renders nothing
+ * when there is neither. Relative times are computed on each render, so they
+ * are exempt from hydration matching.
  */
-export function LastContactLine({ followUp, className }: { followUp: FollowUpSummary; className?: string }) {
+export function ShopSignals({
+  history,
+  className,
+}: {
+  history: Pick<AccessHistory, "cart" | "lastFollowUp"> | undefined;
+  className?: string;
+}) {
+  const now = new Date();
+  const f = history?.lastFollowUp;
+  if (!history?.cart && !f) return null;
   return (
-    <p
-      className={cn(
-        "flex items-start gap-1.5 rounded-md bg-background/70 px-2 py-1 text-xs text-foreground [overflow-wrap:anywhere]",
-        className,
-      )}
-    >
-      <PhoneCall aria-hidden className="mt-px size-3.5 shrink-0 text-muted-foreground" />
-      <span className="min-w-0" suppressHydrationWarning>
-        <span className="font-medium">Last contact: </span>
-        {followUpLine(followUp, new Date())}
-        {followUp.note ? <span className="text-muted-foreground"> · “{followUp.note}”</span> : null}
-      </span>
-    </p>
+    <div className={cn("space-y-1 rounded-md bg-background/70 px-2 py-1 text-xs [overflow-wrap:anywhere]", className)}>
+      {history?.cart ? <CartLine cart={history.cart} now={now} /> : null}
+      {f ? (
+        <p className="flex items-start gap-1.5 text-foreground">
+          <PhoneCall aria-hidden className="mt-px size-3.5 shrink-0 text-muted-foreground" />
+          <span className="min-w-0" suppressHydrationWarning>
+            <span className="font-medium">Last contact: </span>
+            {followUpLine(f, now)}
+            {f.note ? <span className="text-muted-foreground"> · “{f.note}”</span> : null}
+          </span>
+        </p>
+      ) : null}
+    </div>
   );
 }
 

@@ -3,7 +3,7 @@ import { Shimmer } from "@/components/common";
 import { LoadingWatchdog } from "@/components/common/LoadingWatchdog";
 
 /**
- * Fallback for Shop access: the same shape as the page (header, four counts,
+ * Fallback for Shop access: the same shape as the page (header, offer card,
  * list tabs, search, shop rows with two buttons), so nothing jumps when the
  * lists arrive on a slow phone connection.
  */
@@ -18,11 +18,7 @@ export default function AdminAccessLoading() {
           <Shimmer className="h-4 w-72 max-w-full" />
         </div>
 
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {Array.from({ length: 4 }, (_, i) => (
-            <Shimmer key={i} className="h-20 rounded-xl" />
-          ))}
-        </div>
+        <Shimmer className="h-16 rounded-xl" />
 
         <div className="space-y-4">
           <div className="-mx-4 flex gap-2 overflow-hidden px-4 md:mx-0 md:px-0">

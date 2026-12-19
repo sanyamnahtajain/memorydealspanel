@@ -236,9 +236,71 @@ model Customer {
   followUps      CustomerFollowUp[]
   lastFollowUpAt DateTime?
   nextFollowUpAt DateTime?
+  offerShops     AccessOfferShop[]
+  // SHOP SUMMARY — derived from AccessGrant + Order so that lists over every
+  // shop are plain indexed reads. Written ONLY by refreshShopSummaries()
+  // (src/server/services/shop-summary.ts); never edit by hand, and never use
+  // it to decide whether a shop may see prices (that reads the grants).
+  // accessEndsAt: latest end among non-revoked grants; year 9999 = never
+  // expires; null = no access left standing (never approved, or removed).
+  accessEndsAt     DateTime?
+  ordersTotal      Int?
+  // Float: a lifetime total in paise can outgrow a 32-bit Int.
+  ordersValuePaise Float?
+  lastOrderAt      DateTime?
+  shopSummaryAt    DateTime?
 
   @@index([status])
   @@index([nextFollowUpAt])
+  // Shop access lists: by access end, and past buyers by lifetime value.
+  @@index([accessEndsAt, status, ordersTotal])
+  @@index([ordersValuePaise, accessEndsAt])
+  @@index([shopSummaryAt])
+}
+
+// A limited-time price opening ("Christmas offer"): the team picks an audience
+// whose access ended, prices open for all of them until `endsAt`, and the
+// offer page tracks who was messaged and who ordered. The price access itself
+// is ordinary AccessGrant rows with grantedBy = "system:offer:<id>".
+model AccessOffer {
+  id            String            @id @default(auto()) @map("_id") @db.ObjectId
+  name          String
+  audience      AccessOfferAudience
+  startsAt      DateTime
+  endsAt        DateTime
+  // How many shops the team messages per day (bulk sends risk a WhatsApp ban).
+  dailyTarget   Int
+  shopCount     Int
+  // "live" while running, the offer's own id afterwards. The unique index is
+  // what makes two offers at once impossible, even on a double tap.
+  openKey       String            @unique
+  createdById   String            @db.ObjectId
+  createdByName String
+  endedAt       DateTime?
+  endedByName   String?
+  shops         AccessOfferShop[]
+  createdAt     DateTime          @default(now())
+
+  @@index([createdAt])
+}
+
+enum AccessOfferAudience {
+  PAST_BUYERS
+  NEVER_ORDERED
+  EVERYONE
+}
+
+// One shop in an offer. `rank` = message order, biggest past business first.
+model AccessOfferShop {
+  id         String      @id @default(auto()) @map("_id") @db.ObjectId
+  offerId    String      @db.ObjectId
+  offer      AccessOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  customerId String      @db.ObjectId
+  customer   Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  rank       Int
+
+  @@unique([offerId, customerId])
+  @@index([customerId])
 }
 
 enum FollowUpChannel {

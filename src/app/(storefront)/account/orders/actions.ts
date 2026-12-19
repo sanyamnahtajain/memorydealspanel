@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { refreshShopSummaries } from "@/server/services/shop-summary";
 import { prisma } from "@/server/db";
 import { resolveViewer } from "@/server/auth/viewer";
 import { canSeePrices, isCustomer } from "@/server/types/viewer";
@@ -223,6 +224,7 @@ export async function cancelOrderAction(
         error: "This order can no longer be cancelled.",
       };
     }
+    await refreshShopSummaries([viewer.customerId]);
 
     // Let the admin queue know a placed order was withdrawn.
     await prisma.notification

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { objectIdSchema } from "@/lib/schemas/shared";
+import { UserFacingError } from "@/lib/user-facing-error";
 import { CALL_OUTCOMES, istDayStart } from "@/lib/access-board";
 
 /**
@@ -10,12 +11,7 @@ import { CALL_OUTCOMES, istDayStart } from "@/lib/access-board";
 
 export const MAX_NEXT_DAYS = 90;
 
-export class FollowUpInputError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "FollowUpInputError";
-  }
-}
+export class FollowUpInputError extends UserFacingError {}
 
 export const followUpSchema = z
   .object({

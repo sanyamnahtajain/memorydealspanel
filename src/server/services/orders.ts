@@ -33,6 +33,7 @@ import {
   parseStoredDeliveryDisclosure,
   type DeliveryDisclosure,
 } from "@/lib/delivery";
+import { refreshShopSummaries } from "@/server/services/shop-summary";
 import { AUTO_RENEW_ON_ORDER } from "@/lib/constants";
 import {
   previewCoupon,
@@ -1565,7 +1566,9 @@ async function placeOrderLocked(
     })
     .catch((err) => {
       console.error("[orders] access auto-renewal failed:", err);
-    });
+    })
+    // Last, so it sees both the new order and the new end date.
+    .finally(() => refreshShopSummaries([customerId]));
   void writeAudit({
     actorType: "customer",
     actorId: customerId,

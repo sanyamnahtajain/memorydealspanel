@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type { OrderStatus } from "@prisma/client";
 
+import { refreshShopSummaries } from "@/server/services/shop-summary";
 import { prisma } from "@/server/db";
 import { orderIdsContainingProduct } from "@/server/services/product-buyers";
 import { canTransition } from "@/components/storefront/orders/order-status";
@@ -562,6 +563,7 @@ export async function setOrderStatus(
         : {}),
     },
   });
+  await refreshShopSummaries([current.customerId]);
   return {
     ok: true,
     from: current.status,

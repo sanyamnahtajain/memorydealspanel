@@ -14,6 +14,7 @@ import { verifyTurnstile } from "@/server/security/turnstile";
 import { AUTO_RENEW_ON_ORDER } from "@/lib/constants";
 import { reviewPushLine } from "@/lib/access-review";
 import { getAccessReview } from "./access-review";
+import { refreshShopSummaries } from "./shop-summary";
 
 /**
  * Access-lifecycle service — the customer price-access state machine.
@@ -274,6 +275,7 @@ export async function approveRequest(
     where: { id: customerId },
     data: { status: "APPROVED" },
   });
+  await refreshShopSummaries([customerId]);
 
   // Any open request that also asked to CONNECT a Google sign-in: approving is
   // the admin vouching for that person, so it performs the link. This is the
@@ -444,6 +446,7 @@ export async function setGrantExpiry(
     where: { id: customerId },
     data: { status: stillLive ? "APPROVED" : "EXPIRED" },
   });
+  await refreshShopSummaries([customerId]);
 
   return grant;
 }
@@ -474,6 +477,7 @@ export async function extendGrant(
       where: { id: customerId },
       data: { status: "APPROVED" },
     });
+    await refreshShopSummaries([customerId]);
     return updated;
   }
 
@@ -492,6 +496,7 @@ export async function extendGrant(
     where: { id: customerId },
     data: { status: "APPROVED" },
   });
+  await refreshShopSummaries([customerId]);
   return grant;
 }
 
@@ -559,6 +564,7 @@ export async function revokeGrant(customerId: string, reason?: string): Promise<
     where: { id: customerId },
     data: { status: "EXPIRED" },
   });
+  await refreshShopSummaries([customerId]);
   // IDENTITY ≠ ACCESS (owner principle): expiring access closes the price
   // gate but NEVER signs the customer out — they stay logged in and see the
   // "access expired → request renewal" state. (Matches the expiry cron, which
@@ -580,6 +586,7 @@ export async function blockCustomer(customerId: string): Promise<Customer> {
     where: { id: customerId },
     data: { status: "BLOCKED" },
   });
+  await refreshShopSummaries([customerId]);
   await revokeAllForCustomer(customerId);
   return customer;
 }
@@ -880,6 +887,7 @@ export async function retractAutoExtension(
     where: { id: live.id },
     data: { expiresAt: rolledBack },
   });
+  await refreshShopSummaries([customerId]);
 
   // If nothing is live any more, close the gate — session stays (identity ≠
   // access), the storefront shows "access ended".

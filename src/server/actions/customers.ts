@@ -6,6 +6,7 @@ import { getAccessReview } from "@/server/services/access-review";
 import { z } from "zod";
 
 import { isValidGstin } from "@/lib/gstin";
+import { refreshShopSummaries } from "@/server/services/shop-summary";
 import { prisma } from "@/server/db";
 import { resolveViewer } from "@/server/auth/viewer";
 import { assertAdmin, isForbiddenError } from "@/server/dal/guard";
@@ -543,6 +544,7 @@ export async function setCustomerStatusAction(
           where: { customerId, revokedAt: null },
           data: { revokedAt: new Date() },
         });
+        await refreshShopSummaries([customerId]);
       }
       await prisma.customer.update({
         where: { id: customerId },

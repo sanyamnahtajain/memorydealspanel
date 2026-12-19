@@ -29,6 +29,7 @@ const entry = (over: Partial<AccessBoardEntry> = {}): AccessBoardEntry => ({
   orders30: 0,
   valueTotalPaise: 0,
   lastOrderAt: null,
+  cart: null,
   renewalRequested: false,
   lastFollowUp: null,
   followUpCount: 0,

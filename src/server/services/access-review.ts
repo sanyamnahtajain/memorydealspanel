@@ -1,6 +1,7 @@
 import { prisma } from "@/server/db";
 import { orderPayablePaise } from "@/server/services/orders";
 import { latestFollowUps } from "@/server/services/access-board";
+import { cartSummaries } from "@/server/services/cart-summary";
 import {
   ACCESS_REVIEW_POLICY,
   buildTrail,
@@ -32,7 +33,7 @@ export async function getAccessReviews(
   // The trail only needs the recent past; a year is far more than six points.
   const trailSince = new Date(now.getTime() - 365 * 86_400_000);
 
-  const [ordersByStatus, recentOrders, grants, requestsByStatus, views, orderRows, followUps] = await Promise.all([
+  const [ordersByStatus, recentOrders, grants, requestsByStatus, views, orderRows, followUps, carts] = await Promise.all([
     prisma.order.groupBy({
       by: ["customerId", "status"],
       where: { customerId: { in: ids } },
@@ -71,6 +72,7 @@ export async function getAccessReviews(
     }),
     // The team's latest call / WhatsApp per shop (Shop access follow-ups).
     latestFollowUps(ids),
+    cartSummaries(ids),
   ]);
 
   const hist = new Map<string, AccessHistory>();
@@ -104,6 +106,7 @@ export async function getAccessReviews(
   }
   for (const o of orderRows) get(o.customerId).valueTotalPaise += orderPayablePaise(o);
   for (const [id, f] of followUps) get(id).lastFollowUp = f.latest;
+  for (const [id, cart] of carts) get(id).cart = cart;
   for (const row of views) {
     if (row.customerId) get(row.customerId).viewsRecent = row._count._all;
   }

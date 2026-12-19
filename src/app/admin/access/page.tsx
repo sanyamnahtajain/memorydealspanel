@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { ChevronRight, Megaphone } from "lucide-react";
 
 import { requireAdminPage } from "@/server/auth/require-admin-page";
-import { assertPermission } from "@/server/auth/require-permission";
+import { assertPermission, can } from "@/server/auth/require-permission";
 import { PERMISSIONS } from "@/lib/permissions";
 import { AdminShell } from "@/components/shell/AdminShell";
-import { PageHeader, StatCard } from "@/components/common";
+import { PageHeader } from "@/components/common";
 import { getAccessBoardCounts, getAccessBoardPage } from "@/server/services/access-board";
-import { ACCESS_PAGE_SIZE, parseAccessView, parseContactFilter } from "@/lib/access-board";
+import { getLiveOffer } from "@/server/services/access-offer";
+import { ACCESS_PAGE_SIZE, parseAccessView, parseContactFilter, plural, shortIstDate } from "@/lib/access-board";
 import { AccessBoardView } from "@/components/admin/access/AccessBoardView";
 
 export const metadata: Metadata = {
@@ -38,11 +41,12 @@ export default async function AdminAccessPage({
   const page = Number.isFinite(pageNum) && pageNum > 0 ? Math.trunc(pageNum) : 1;
 
   const now = new Date();
-  const [list, counts] = await Promise.all([
+  const [list, counts, offer, canManage] = await Promise.all([
     getAccessBoardPage({ view, contact, search, page, pageSize: ACCESS_PAGE_SIZE }, now),
     getAccessBoardCounts(now),
+    getLiveOffer(now),
+    can(viewer, PERMISSIONS.CUSTOMERS_APPROVE),
   ]);
-  const shops = counts.active - counts.neverExpires;
 
   return (
     <AdminShell title="Shop access">
@@ -51,17 +55,25 @@ export default async function AdminAccessPage({
           title="Shop access"
           description="Who can see prices, whose access is ending, and who to call. WhatsApp reminders and calls are logged so the team never double-calls a shop."
         />
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <StatCard
-            size="compact"
-            label="Active shops"
-            value={shops}
-            deltaLabel={counts.neverExpires ? `+${counts.neverExpires} never expire` : "Can see prices now"}
-          />
-          <StatCard size="compact" label="Ends tomorrow" value={counts.tomorrow} deltaLabel={`${counts.today} end today`} />
-          <StatCard size="compact" label="Follow-ups due" value={counts.due} deltaLabel="Today or overdue" />
-          <StatCard size="compact" label="Win back" value={counts.winback} deltaLabel="Past buyers, access ended" />
-        </div>
+        {offer || canManage ? (
+          <Link
+            href="/admin/access/offer"
+            className="flex min-h-14 items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <Megaphone aria-hidden className="size-5 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium">
+                {offer ? `${offer.name} is running` : "Open prices for a few days"}
+              </span>
+              <span className="block text-xs text-muted-foreground">
+                {offer
+                  ? `${plural(offer.shopCount, "shop")}, prices open till ${shortIstDate(new Date(offer.endsAt))}`
+                  : "Bring back shops whose access ended"}
+              </span>
+            </span>
+            <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          </Link>
+        ) : null}
         <AccessBoardView
           view={view}
           contact={contact}
