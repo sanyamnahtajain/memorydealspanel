@@ -305,6 +305,16 @@ export function agoLabel(atIso: string, now: Date): string {
 }
 
 /** "Call by Raj · 2h ago · No answer · next 20 Dec". */
+/**
+ * The tick a shop gets once the team has reached it today (IST): a WhatsApp
+ * or group message sent, or a call logged. Notes don't count. Null otherwise.
+ */
+export function contactedTodayLabel(f: FollowUpSummary | null, now: Date): string | null {
+  if (!f || f.channel === "NOTE") return null;
+  if (new Date(f.at).getTime() < istDayStart(now).getTime()) return null;
+  return f.channel === "CALL" ? "Called today" : `${CHANNEL_LABEL[f.channel]} sent today`;
+}
+
 export function followUpLine(f: FollowUpSummary, now: Date): string {
   const parts = [`${CHANNEL_LABEL[f.channel]} by ${f.adminName}`, agoLabel(f.at, now)];
   if (!isOutgoing(f.channel)) parts.push(OUTCOME_LABEL[f.outcome]);

@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ClipboardList, MessageCircle, PhoneCall } from "lucide-react";
+import { Check, ClipboardList, MessageCircle, PhoneCall } from "lucide-react";
 import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
@@ -12,6 +12,7 @@ import type { OfferStep } from "@/lib/access-offer";
 import {
   CHANNEL_LABEL,
   compactRupees,
+  contactedTodayLabel,
   followUpLine,
   isOutgoing,
   istDayStart,
@@ -189,6 +190,9 @@ function Row({
   const overdue = next ? next.getTime() < istDayStart(now).getTime() : false;
   const wa = entry.phone ? buildWhatsAppLink(entry.phone, message.split("\n")) : null;
   const tel = telLink(entry.phone);
+  // The tick shows the moment WhatsApp is tapped (the row is patched locally).
+  const doneToday = contactedTodayLabel(entry.lastFollowUp, now);
+  const sentToday = doneToday !== null && entry.lastFollowUp?.channel === "WHATSAPP";
 
   return (
     <li className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-start">
@@ -202,6 +206,12 @@ function Row({
           >
             {entry.businessName}
           </button>
+          {doneToday ? (
+            <span className="inline-flex h-6 items-center gap-1 rounded-full bg-success/10 px-2 text-[11px] font-semibold text-success">
+              <Check aria-hidden className="size-3.5" />
+              {doneToday}
+            </span>
+          ) : null}
           {entry.renewalRequested ? (
             <Link
               href="/admin/requests"
@@ -275,11 +285,20 @@ function Row({
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => onWhatsApp(entry)}
-            aria-label={`Send ${entry.businessName} a WhatsApp reminder`}
-            className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#1f9d55] px-3.5 text-sm font-semibold text-white outline-none hover:bg-[#188a4a] focus-visible:ring-3 focus-visible:ring-ring/50 sm:flex-none"
+            aria-label={
+              sentToday
+                ? `WhatsApp sent to ${entry.businessName} today. Send again`
+                : `Send ${entry.businessName} a WhatsApp reminder`
+            }
+            className={cn(
+              "inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 text-sm font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:flex-none",
+              sentToday
+                ? "border border-[#1f9d55]/40 bg-[#1f9d55]/10 text-[#13723d] hover:bg-[#1f9d55]/15 dark:text-[#4ade80]"
+                : "bg-[#1f9d55] text-white hover:bg-[#188a4a]",
+            )}
           >
-            <MessageCircle aria-hidden className="size-4" />
-            WhatsApp
+            {sentToday ? <Check aria-hidden className="size-4" /> : <MessageCircle aria-hidden className="size-4" />}
+            {sentToday ? "Sent" : "WhatsApp"}
           </a>
         ) : (
           <span className="inline-flex h-10 flex-1 items-center justify-center rounded-lg border border-dashed border-border px-3 text-xs text-muted-foreground sm:flex-none">

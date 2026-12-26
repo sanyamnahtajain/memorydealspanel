@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  contactedTodayLabel,
   agoLabel,
   compactRupees,
   copyableList,
@@ -121,6 +122,18 @@ describe("labels", () => {
     expect(
       followUpLine({ channel: "CALL", outcome: "CALL_BACK", adminName: "Raj", note: null, at: NOW.toISOString(), nextAt: ist("2026-12-19T10:00:00").toISOString() }, NOW),
     ).toBe("Call by Raj · just now · Call back later · next tomorrow");
+  });
+
+  it("contactedTodayLabel: a tick only for today's messages and calls", () => {
+    const f = (channel: "WHATSAPP" | "CALL" | "GROUP" | "NOTE", at: Date) =>
+      ({ channel, outcome: channel === "CALL" ? "NO_ANSWER" : "MESSAGED", adminName: "Raghav", note: null, at: at.toISOString(), nextAt: null }) as const;
+    expect(contactedTodayLabel(null, NOW)).toBeNull();
+    expect(contactedTodayLabel(f("WHATSAPP", NOW), NOW)).toBe("WhatsApp sent today");
+    expect(contactedTodayLabel(f("GROUP", ist("2026-12-18T00:05:00")), NOW)).toBe("Group message sent today");
+    expect(contactedTodayLabel(f("CALL", ist("2026-12-18T09:00:00")), NOW)).toBe("Called today");
+    // Just before IST midnight is yesterday, even though it is the same UTC date.
+    expect(contactedTodayLabel(f("WHATSAPP", ist("2026-12-17T23:59:00")), NOW)).toBeNull();
+    expect(contactedTodayLabel(f("NOTE", NOW), NOW)).toBeNull();
   });
 });
 
