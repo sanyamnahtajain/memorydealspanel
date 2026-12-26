@@ -1,3 +1,5 @@
+import type { GatewayPricing } from "@/lib/gateway/config";
+import { gatewayMrpPaise, gatewayUnitPaise, type PriceTarget } from "@/lib/gateway/pricing";
 import {
   resolveEffectiveAllocation,
   toPublicAllocation,
@@ -436,6 +438,22 @@ function deriveMarginPct(price: number, mrp: number | null | undefined): number 
  */
 export interface PricedTaxMapOptions extends TaxMapOptions {
   variantEffective?: (variantId: string) => EffectiveTax | null;
+  /**
+   * The viewer's gateway price rules (src/lib/gateway/pricing.ts). Absent or
+   * null = normal rates. Applied BEFORE tax and margin, so the breakdown and
+   * the "x% off MRP" a shop sees match what the cart and order will charge.
+   */
+  pricing?: GatewayPricing | null;
+}
+
+/** The ids a gateway price rule can target, read off a product row. */
+export function priceTargetOf(row: PublicSource, variantId?: string | null): PriceTarget {
+  return {
+    productId: row.id,
+    variantId: variantId ?? null,
+    brandId: (row as { brandId?: string | null }).brandId ?? row.brandRef?.id ?? null,
+    categoryId: row.categoryId,
+  };
 }
 
 /**
@@ -446,8 +464,9 @@ export function toPricedProduct(
   row: PricedSource,
   opts: PricedTaxMapOptions = { effective: null },
 ): PricedProduct {
-  const price = row.price;
-  const mrp = row.mrp ?? null;
+  const target = priceTargetOf(row);
+  const price = gatewayUnitPaise(row.price, target, opts.pricing);
+  const mrp = gatewayMrpPaise(row.mrp, row.price, target, opts.pricing);
   const resolveVariant = opts.variantEffective;
   return {
     ...toPublicProduct(row, { effective: opts.effective }),
@@ -459,6 +478,8 @@ export function toPricedProduct(
     variants: (row.variants ?? []).map((v) =>
       toPricedVariant(v, {
         effective: resolveVariant ? resolveVariant(v.id) : opts.effective,
+        pricing: opts.pricing,
+        target: priceTargetOf(row, v.id),
       }),
     ),
     taxBreakdown: pricedTaxBreakdownOf(price, opts.effective),

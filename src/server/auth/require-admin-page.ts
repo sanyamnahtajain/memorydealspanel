@@ -23,3 +23,15 @@ export async function requireAdminPage(): Promise<AdminViewer> {
   }
   return viewer;
 }
+
+/**
+ * For store-wide admin pages (audit log, sessions, contact messages, trash,
+ * roles, import, settings): an admin limited to some gateways (e.g. the
+ * Faridabad team) is sent to their own Shop access list instead, because these
+ * pages show every shop's data.
+ */
+export async function requireUnscopedAdminPage(): Promise<AdminViewer> {
+  const viewer = await requireAdminPage();
+  if ((viewer.gatewayIds ?? []).length > 0) redirect("/admin/access");
+  return viewer;
+}

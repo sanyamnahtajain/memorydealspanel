@@ -1,5 +1,5 @@
 import { googleOAuthConfigured, peekSignupHandoff } from "@/server/services/google-auth";
-import { getEntryGate, hasPassedEntryGate } from "@/server/auth/entry-gate";
+import { hasPassedEntryGate, storefrontGateEnabled } from "@/server/auth/entry-gate";
 import { RequestAccessPageClient } from "./RequestAccessPageClient";
 
 export const dynamic = "force-dynamic";
@@ -24,8 +24,7 @@ export default async function RequestAccessPage({
   // The shop code is the OUTERMOST door: when the gate is on and this device
   // has not entered the code yet, the client shows the code screen before the
   // Google gate / form. Server actions enforce it regardless.
-  const gate = await getEntryGate();
-  const gateRequired = gate.enabled && !(await hasPassedEntryGate(gate));
+  const gateRequired = (await storefrontGateEnabled()) && !(await hasPassedEntryGate());
   return (
     <RequestAccessPageClient
       gateRequired={gateRequired}

@@ -1,5 +1,6 @@
 "use server";
 
+import { assertCustomerInScope, customerScopeMatch } from "@/server/auth/gateway-scope";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -38,6 +39,7 @@ export async function logFollowUpAction(
     if (!rl.ok) return { ok: false, error: "Too many updates at once. Wait a moment." };
 
     const v = followUpSchema.parse(input);
+    await assertCustomerInScope(admin, v.customerId);
     const now = new Date();
     const followUp = await logFollowUp(
       admin,
@@ -58,17 +60,19 @@ export async function logFollowUpAction(
 export async function followUpHistoryAction(input: {
   customerId: string;
 }): Promise<ActionResult<{ history: FollowUpSummary[] }>> {
-  return adminAction("access-board", PERMISSIONS.CUSTOMERS_VIEW, async () => {
+  return adminAction("access-board", PERMISSIONS.CUSTOMERS_VIEW, async (admin) => {
     const customerId = objectIdSchema.parse(input.customerId);
+    await assertCustomerInScope(admin, customerId);
     return { ok: true, history: await listFollowUps(customerId) };
   });
 }
 
 export async function cartLinesAction(input: { customerId: string }): Promise<ActionResult<{ lines: CartLineInfo[] }>> {
-  return adminAction<{ lines: CartLineInfo[] }>("access-board", PERMISSIONS.CUSTOMERS_VIEW, async () => ({
-    ok: true,
-    lines: await listCartLines(objectIdSchema.parse(input.customerId)),
-  }));
+  return adminAction<{ lines: CartLineInfo[] }>("access-board", PERMISSIONS.CUSTOMERS_VIEW, async (admin) => {
+    const customerId = objectIdSchema.parse(input.customerId);
+    await assertCustomerInScope(admin, customerId);
+    return { ok: true, lines: await listCartLines(customerId) };
+  });
 }
 
 const copySchema = z.object({
@@ -80,10 +84,13 @@ const copySchema = z.object({
 export async function copyAccessListAction(
   input: z.input<typeof copySchema>,
 ): Promise<ActionResult<{ text: string; count: number }>> {
-  return adminAction("access-board", PERMISSIONS.CUSTOMERS_VIEW, async () => {
+  return adminAction("access-board", PERMISSIONS.CUSTOMERS_VIEW, async (admin) => {
     const q = copySchema.parse(input);
     const now = new Date();
-    const page = await getAccessBoardPage({ ...q, page: 1, pageSize: COPY_LIST_MAX }, now);
+    const page = await getAccessBoardPage(
+      { ...q, page: 1, pageSize: COPY_LIST_MAX, scope: customerScopeMatch(admin) },
+      now,
+    );
     return { ok: true, text: copyableList(q.view, page.rows, page.total, now), count: page.total };
   });
 }

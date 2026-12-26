@@ -198,6 +198,10 @@ export interface AccessBoardEntry {
   followUpCount: number;
   /** ISO — the next contact the team planned, if any. */
   nextFollowUpAt: string | null;
+  /** "Local" badge for gateway / local-area shops (null = none). Optional so older callers still type. */
+  badge?: string | null;
+  /** The shop's own site address (https://…) when it belongs to a gateway; null = main site. */
+  site?: string | null;
 }
 
 /* ------------------------------------------------------------------ */

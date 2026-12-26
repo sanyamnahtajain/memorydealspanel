@@ -17,13 +17,13 @@ export type ActionResult<T = object> = ({ ok: true } & T) | { ok: false; error: 
 export async function adminAction<T>(
   name: string,
   permission: Permission,
-  run: (admin: { adminId: string; name: string }) => Promise<ActionResult<T>>,
+  run: (admin: { adminId: string; name: string; gatewayIds: string[] }) => Promise<ActionResult<T>>,
 ): Promise<ActionResult<T>> {
   try {
     const viewer = await resolveViewer();
     assertAdmin(viewer);
     await assertPermission(viewer, permission);
-    return await run({ adminId: viewer.adminId, name: viewer.name });
+    return await run({ adminId: viewer.adminId, name: viewer.name, gatewayIds: viewer.gatewayIds ?? [] });
   } catch (error) {
     if (isForbiddenError(error)) return { ok: false, error: "You are not allowed to do that." };
     if (error instanceof UserFacingError) return { ok: false, error: error.message };

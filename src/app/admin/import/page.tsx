@@ -28,6 +28,8 @@ export default async function AdminImportPage() {
   if (!isAdmin(viewer)) {
     redirect("/admin/login");
   }
+  // Store-wide tool: not for a team member limited to one area.
+  if ((viewer.gatewayIds ?? []).length > 0) redirect("/admin/access");
 
   return (
     <AdminShell title="Import">

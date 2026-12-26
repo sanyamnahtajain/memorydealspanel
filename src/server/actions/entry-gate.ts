@@ -15,6 +15,7 @@ import {
   getEntryGate,
   hasPassedEntryGate,
   passEntryGate,
+  storefrontGateEnabled,
   updateEntryGate,
 } from "@/server/auth/entry-gate";
 
@@ -98,9 +99,8 @@ export async function entryGateStatusAction(): Promise<
   ActionResult<{ required: boolean }>
 > {
   return guarded<{ required: boolean }>(async () => {
-    const gate = await getEntryGate();
-    if (!gate.enabled) return { ok: true, required: false };
-    return { ok: true, required: !(await hasPassedEntryGate(gate)) };
+    if (!(await storefrontGateEnabled())) return { ok: true, required: false };
+    return { ok: true, required: !(await hasPassedEntryGate()) };
   });
 }
 

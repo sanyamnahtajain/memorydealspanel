@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { ENTRY_GATE_COOKIE, getEntryGateCached } from "@/server/auth/entry-gate";
+import { ENTRY_GATE_COOKIE, getProxyGate } from "@/server/auth/entry-gate";
 import { getMaintenanceCached } from "@/server/services/maintenance";
 import { retryAfterSeconds } from "@/lib/maintenance";
 import {
@@ -243,10 +243,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
   if (request.method === "GET" && !gateExempt && !request.cookies.has(SESSION_COOKIE)) {
     try {
-      const { gate, token } = await getEntryGateCached();
-      if (gate.enabled) {
+      // Per host: a gateway (e.g. fbd.) is always walled with its own codes.
+      const { enabled, tokens } = await getProxyGate(host);
+      if (enabled) {
         const presented = request.cookies.get(ENTRY_GATE_COOKIE)?.value ?? "";
-        if (presented !== token) {
+        if (!presented || !tokens.includes(presented)) {
           const url = request.nextUrl.clone();
           url.pathname = "/gate";
           url.searchParams.set("next", pathname + request.nextUrl.search);

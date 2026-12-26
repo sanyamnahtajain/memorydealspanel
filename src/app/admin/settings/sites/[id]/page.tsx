@@ -1,0 +1,102 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+
+import { requirePermissionPage } from "@/server/auth/permissions";
+import { PERMISSIONS } from "@/lib/permissions";
+import { prisma } from "@/server/db";
+import { loadGatewayForEdit } from "@/server/services/gateways";
+import { AdminShell } from "@/components/shell/AdminShell";
+import { PageHeader } from "@/components/common";
+import { GatewayForm, type GatewayFormInitial } from "@/components/admin/settings/GatewayForm";
+
+export const metadata: Metadata = {
+  title: "Site — MemoryDeals Admin",
+  robots: { index: false, follow: false },
+};
+
+export const dynamic = "force-dynamic";
+
+/** The starting point for a new site: the Faridabad defaults Raghav agreed. */
+const NEW_SITE: GatewayFormInitial = {
+  name: "",
+  slug: "",
+  host: "",
+  isActive: true,
+  badgeLabel: "Local",
+  localCities: [],
+  entryCodes: [],
+  rules: [],
+  roundToRupees: 1,
+  deliveryCharge: false,
+  billingGroups: false,
+  coupons: false,
+  priceOffers: false,
+  defaultAccessDays: 30,
+  teamAdminIds: [],
+};
+
+export default async function AdminSitePage({ params }: { params: Promise<{ id: string }> }) {
+  await requirePermissionPage(PERMISSIONS.SETTINGS_MANAGE);
+  const { id: raw } = await params;
+  const isNew = raw === "new";
+  if (!isNew && !/^[a-f0-9]{24}$/.test(raw)) notFound();
+
+  const [data, brands, categories, admins] = await Promise.all([
+    loadGatewayForEdit(isNew ? null : raw),
+    prisma.brand.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.category.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.admin.findMany({
+      where: { isActive: true },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, role: { select: { isSystem: true, permissions: true } } },
+    }),
+  ]);
+  if (!isNew && !data.gateway) notFound();
+
+  const g = data.gateway;
+  const initial: GatewayFormInitial = g
+    ? {
+        name: g.name,
+        slug: g.slug,
+        host: g.host,
+        isActive: g.isActive,
+        badgeLabel: g.badgeLabel,
+        localCities: g.localCities,
+        entryCodes: g.entryCodes.map((c) => ({ id: c.id, code: c.code, adminId: c.adminId ?? null, label: c.label ?? null })),
+        rules: data.rules,
+        roundToRupees: g.roundToRupees,
+        deliveryCharge: g.switches.deliveryCharge,
+        billingGroups: g.switches.billingGroups,
+        coupons: g.switches.coupons,
+        priceOffers: g.switches.priceOffers,
+        defaultAccessDays: g.defaultAccessDays,
+        teamAdminIds: data.teamAdminIds,
+      }
+    : NEW_SITE;
+
+  // Owners always see everything, so they are not offered as site team.
+  const team = admins
+    .filter((a) => !(a.role?.isSystem && a.role.permissions.includes("*")))
+    .map((a) => ({ id: a.id, name: a.name }));
+
+  return (
+    <AdminShell title={g ? g.name : "New site"}>
+      <div className="space-y-6">
+        <PageHeader
+          title={g ? g.name : "New site"}
+          description={g ? g.host : "A storefront with its own address, shop codes, rates and team."}
+          backHref="/admin/settings/sites"
+          backLabel="Sites"
+        />
+        <GatewayForm
+          id={g ? g.id : null}
+          initial={initial}
+          brands={brands}
+          categories={categories}
+          admins={team}
+          shopCount={data.shopCount}
+        />
+      </div>
+    </AdminShell>
+  );
+}

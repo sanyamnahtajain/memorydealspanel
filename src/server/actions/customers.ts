@@ -1,5 +1,6 @@
 "use server";
 
+import { assertCustomerInScope, customerScopeWhere } from "@/server/auth/gateway-scope";
 import { revalidatePath } from "next/cache";
 import type { AccessReview } from "@/lib/access-review";
 import { getAccessReview } from "@/server/services/access-review";
@@ -321,10 +322,11 @@ export async function listCustomersAction(
       listCustomers({
         status: params.status,
         search: params.search,
+        scope: customerScopeWhere(viewer),
         take,
         skip,
       }),
-      countCustomers({ status: params.status, search: params.search }),
+      countCustomers({ status: params.status, search: params.search, scope: customerScopeWhere(viewer) }),
     ]);
 
     return {
@@ -350,6 +352,7 @@ export async function getCustomerProfileAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_VIEW);
 
     const customerId = objectIdSchema.parse(id);
+    await assertCustomerInScope(viewer, customerId);
     const [detail, review] = await Promise.all([
       getCustomer(customerId),
       getAccessReview(customerId),
@@ -375,6 +378,7 @@ export async function updateCustomerAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_EDIT);
 
     const customerId = objectIdSchema.parse(id);
+    await assertCustomerInScope(viewer, customerId);
     const data = updateCustomerSchema.parse(patch);
 
     await prisma.customer.update({ where: { id: customerId }, data });
@@ -414,6 +418,7 @@ export async function updateCustomerNotesAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_EDIT);
 
     const { customerId, notes } = notesSchema.parse(input);
+    await assertCustomerInScope(viewer, customerId);
     await updateCustomerNotes(customerId, notes);
 
     await writeAudit({
@@ -464,6 +469,9 @@ export async function addCustomerManuallyAction(
       city: data.city,
       expiresInDays,
       grantedBy: viewer.adminId,
+      // A Faridabad team member adding a shop by hand adds it to Faridabad.
+      gatewayId: viewer.gatewayIds?.[0] ?? null,
+      handledByAdminId: viewer.gatewayIds?.length ? viewer.adminId : null,
     });
 
     await writeAudit({
@@ -502,6 +510,7 @@ export async function setCustomerStatusAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_BLOCK);
 
     const customerId = objectIdSchema.parse(id);
+    await assertCustomerInScope(viewer, customerId);
     const nextStatus = customerStatusSchema.parse(status);
 
     const current = await prisma.customer.findUnique({
@@ -579,6 +588,7 @@ export async function resetCustomerPasswordAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_EDIT);
 
     const { customerId, password } = resetPasswordSchema.parse(input);
+    await assertCustomerInScope(viewer, customerId);
     await resetCustomerPassword(customerId, password);
     // Force re-login everywhere with the new credentials.
     await revokeAllForCustomer(customerId);

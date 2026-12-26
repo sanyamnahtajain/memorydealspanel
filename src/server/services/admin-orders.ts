@@ -224,6 +224,8 @@ export interface OrderCustomerSummary {
   contactName: string;
   phone: string;
   city: string | null;
+  /** The shop's gateway (null = main site), for the "Local" badge. */
+  gatewayId?: string | null;
 }
 
 /** Row shape for the admin orders queue and the customer history list. */
@@ -324,6 +326,7 @@ const CUSTOMER_SUMMARY_SELECT = {
   contactName: true,
   phone: true,
   city: true,
+  gatewayId: true,
 } satisfies Prisma.CustomerSelect;
 
 const LIST_SELECT = {
@@ -353,6 +356,7 @@ function toCustomerSummary(
     contactName: c.contactName,
     phone: c.phone,
     city: c.city ?? null,
+    gatewayId: c.gatewayId ?? null,
   };
 }
 
@@ -385,11 +389,13 @@ export interface ListOrdersFilter {
   take?: number;
   /** Rows to skip (offset pagination). */
   skip?: number;
+  /** Gateway scope of the admin asking (src/server/auth/gateway-scope.ts orderScopeWhere). */
+  scope?: Prisma.OrderWhereInput;
 }
 
 /** Build the admin WHERE clause shared by list + count so they stay in sync. */
 function buildAdminWhere(
-  filter: Pick<ListOrdersFilter, "status" | "customer">,
+  filter: Pick<ListOrdersFilter, "status" | "customer" | "scope">,
   /** Pre-resolved ids when filtering by product (JSON lines are not filterable in Prisma on Mongo). */
   orderIds?: string[],
 ): Prisma.OrderWhereInput {
@@ -417,6 +423,9 @@ function buildAdminWhere(
       },
     ];
   }
+  if (filter.scope && Object.keys(filter.scope).length > 0) {
+    where.AND = [filter.scope];
+  }
   return where;
 }
 
@@ -437,16 +446,19 @@ export async function listOrders(
 
 /** Count orders matching the same filter (for pagination). */
 export async function countOrders(
-  filter: Pick<ListOrdersFilter, "status" | "customer" | "productId"> = {},
+  filter: Pick<ListOrdersFilter, "status" | "customer" | "productId" | "scope"> = {},
 ): Promise<number> {
   const orderIds = filter.productId ? await orderIdsContainingProduct(filter.productId) : undefined;
   return prisma.order.count({ where: buildAdminWhere(filter, orderIds) });
 }
 
 /** Aggregate order counts per status (for the queue header + new-badge). */
-export async function orderStatusCounts(): Promise<Record<OrderStatus, number>> {
+export async function orderStatusCounts(
+  scope: Prisma.OrderWhereInput = {},
+): Promise<Record<OrderStatus, number>> {
   const grouped = await prisma.order.groupBy({
     by: ["status"],
+    where: scope,
     _count: { _all: true },
   });
   const counts: Record<OrderStatus, number> = {

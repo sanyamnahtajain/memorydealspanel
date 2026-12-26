@@ -21,6 +21,10 @@ import {
 } from "@/server/services/customers";
 import { customerStatusSchema, type CustomerStatus } from "@/lib/schemas/shared";
 import { CustomerTable } from "@/components/admin/customers/CustomerTable";
+import { GatewayPick } from "@/components/admin/gateway/GatewayPick";
+import { customerScopeWhere, gatewayPickFor } from "@/server/auth/gateway-scope";
+import { gatewayBadgeSources, listGatewaysCached } from "@/server/services/gateways";
+import { gatewayBadgeFor, type GatewayBadgeSource } from "@/lib/gateway/config";
 
 export const metadata: Metadata = {
   title: "Customers — MemoryDeals Admin",
@@ -55,10 +59,17 @@ export interface CustomerRowData {
   valueTotalPaise: number;
   /** Approval verdict (lib/access-review) — the same light as Requests. */
   reviewLevel: AccessReviewLevel | null;
+  /** "Local" badge for gateway / local-area shops (null = none). */
+  badge: string | null;
 }
 
-function toRow(c: CustomerListItem, review: AccessReview | undefined): CustomerRowData {
+function toRow(
+  c: CustomerListItem,
+  review: AccessReview | undefined,
+  badges: GatewayBadgeSource[],
+): CustomerRowData {
   return {
+    badge: gatewayBadgeFor(badges, c),
     ordersTotal: review?.history.ordersTotal ?? 0,
     valueTotalPaise: review?.history.valueTotalPaise ?? 0,
     reviewLevel: review?.level ?? null,
@@ -84,7 +95,7 @@ const CUSTOMERS_PAGE_SIZE = PAGE_SIZES.admin;
 export default async function AdminCustomersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; q?: string; page?: string }>;
+  searchParams: Promise<{ status?: string; q?: string; page?: string; gw?: string }>;
 }) {
   const viewer = await getViewer();
   if (!isAdmin(viewer)) {
@@ -98,20 +109,27 @@ export default async function AdminCustomersPage({
   const page =
     Number.isFinite(parsedPage) && parsedPage > 0 ? Math.trunc(parsedPage) : 1;
 
-  const [customers, filteredTotal, counts] = await Promise.all([
+  // Gateway scope (Vivek and Bittu see only Faridabad) + the Main / Faridabad
+  // switch for admins who see everything.
+  const gateways = await listGatewaysCached();
+  const { pick, options: gwOptions } = gatewayPickFor(viewer, gateways, params.gw);
+  const scope = customerScopeWhere(viewer, pick);
+  const [customers, filteredTotal, counts, badges] = await Promise.all([
     listCustomers({
       status,
       search,
+      scope,
       take: CUSTOMERS_PAGE_SIZE,
       skip: (page - 1) * CUSTOMERS_PAGE_SIZE,
     }),
-    countCustomers({ status, search }),
-    customerStatusCounts(),
+    countCustomers({ status, search, scope }),
+    customerStatusCounts(scope),
+    gatewayBadgeSources(),
   ]);
 
   // Orders + lifetime value + verdict for this page's rows: one batched pass.
   const reviews = await getAccessReviews(customers.map((c) => c.id));
-  const rows = customers.map((c) => toRow(c, reviews.get(c.id)));
+  const rows = customers.map((c) => toRow(c, reviews.get(c.id), badges));
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const pageCount = Math.max(1, Math.ceil(filteredTotal / CUSTOMERS_PAGE_SIZE));
 
@@ -121,6 +139,18 @@ export default async function AdminCustomersPage({
         <PageHeader
           title="Customers"
           description={`${total} ${total === 1 ? "customer" : "customers"} — manage access, expiry, and details.`}
+        />
+        <GatewayPick
+          options={gwOptions}
+          active={pick}
+          hrefFor={(v) => {
+            const q = new URLSearchParams();
+            if (status) q.set("status", status);
+            if (search) q.set("q", search);
+            if (v !== "all") q.set("gw", v);
+            const qs = q.toString();
+            return qs ? `/admin/customers?${qs}` : "/admin/customers";
+          }}
         />
         <CustomerTable
           rows={rows}

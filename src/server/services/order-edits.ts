@@ -1,5 +1,7 @@
 import type { OrderStatus, Prisma } from "@prisma/client";
 
+import type { GatewayPricing } from "@/lib/gateway/config";
+import { loadGatewayForCustomer, pricingOf, switchesOf } from "@/server/services/gateways";
 import { refreshShopSummaries } from "@/server/services/shop-summary";
 import { prisma } from "@/server/db";
 import { formatPaise } from "@/lib/money";
@@ -194,6 +196,7 @@ const EDIT_SELECT = {
   totalTaxPaise: true,
   grandTotalPaise: true,
   deliveryChargePaise: true,
+  gatewayId: true,
 } satisfies Prisma.OrderSelect;
 
 type EditableOrderRow = Prisma.OrderGetPayload<{ select: typeof EDIT_SELECT }>;
@@ -349,6 +352,7 @@ function buildAddedLine(
   product: CartProductRow | undefined,
   ctx: Awaited<ReturnType<typeof loadTaxContext>>,
   actor: OrderEditActor,
+  pricing: GatewayPricing | null = null,
 ): { line: PricedCartLine; constraints: OrderEditLineConstraints } | LineError {
   const key = editLineKey(input.productId, input.variantId);
   if (!product) return { key, message: "That product no longer exists." };
@@ -359,7 +363,18 @@ function buildAddedLine(
   const storedBreakdown = input.breakdown
     ? input.breakdown.map((e) => ({ custom: true as const, name: e.modelName, qty: e.qty }))
     : null;
-  const priced = priceLine(product, input.variantId, input.quantity, ctx, storedBreakdown);
+  // A line added to a gateway order is priced under that gateway's rules.
+  const priced = priceLine(
+    product,
+    input.variantId,
+    input.quantity,
+    ctx,
+    storedBreakdown,
+    undefined,
+    null,
+    null,
+    pricing,
+  );
   if (!priced) return { key, message: "That product no longer exists." };
 
   const label = priced.variantLabel ? `${priced.name} — ${priced.variantLabel}` : priced.name;
@@ -422,11 +437,15 @@ async function reprice(
 
   const prevByKey = new Map(existing.map((l) => [editLineKey(l.productId, l.variantId), l]));
   const productIds = [...new Set(input.lines.map((l) => l.productId))];
-  const [products, ctx, placeOfSupply] = await Promise.all([
+  const [products, ctx, placeOfSupply, gateway] = await Promise.all([
     prisma.product.findMany({ where: { id: { in: productIds } }, select: CART_PRODUCT_SELECT }),
     loadTaxContext(),
     resolvePlaceOfSupply(row.customerId),
+    // The gateway the ORDER was placed under (frozen), not the shop's current one.
+    row.gatewayId ? loadGatewayForCustomer(row.gatewayId) : Promise.resolve(null),
   ]);
+  const pricing = pricingOf(gateway);
+  const switches = switchesOf(gateway);
   const productById = new Map(products.map((p) => [p.id, p]));
 
   const lines: PricedCartLine[] = [];
@@ -439,7 +458,7 @@ async function reprice(
     const prev = prevByKey.get(key);
     const built = prev
       ? buildExistingLine(prev, desired, productById.get(desired.productId), actor)
-      : buildAddedLine(desired, productById.get(desired.productId), ctx, actor);
+      : buildAddedLine(desired, productById.get(desired.productId), ctx, actor, pricing);
     if ("message" in built) {
       lineErrors[built.key] = built.message;
       continue;
@@ -482,6 +501,7 @@ async function reprice(
       categoryId: l.categoryId,
       lineTotalPaise: l.lineTotalPaise,
     })),
+    { enabled: switches.billingGroups },
   );
   const groupDiscountPaise = billing.groupDiscountPaise;
   const billingSnapshot = toOrderBillingSnapshot(billing);
@@ -526,7 +546,9 @@ async function reprice(
   const computed = computeOrderTax(taxLines, ctx, placeOfSupply);
 
   const { disclosure: deliveryDisclosure, chargePaise: deliveryChargePaise } =
-    await getDeliveryTerms(gatedSubtotalPaise);
+    switches.deliveryCharge
+      ? await getDeliveryTerms(gatedSubtotalPaise)
+      : { disclosure: null, chargePaise: 0 };
 
   const items = lines.map((line, i) => toSnapshot(line, computed?.perLine[i]));
   const tax = computed?.order ?? null;

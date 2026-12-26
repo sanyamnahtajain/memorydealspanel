@@ -1,5 +1,6 @@
 "use server";
 
+import { assertCustomerInScope, assertCustomersInScope } from "@/server/auth/gateway-scope";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { z } from "zod";
@@ -43,7 +44,7 @@ import {
   refundSignupHandoff,
 } from "@/server/services/google-auth";
 import { createSession } from "@/server/auth/session";
-import { hasPassedEntryGate } from "@/server/auth/entry-gate";
+import { hasPassedEntryGate, signupGatewayContext } from "@/server/auth/entry-gate";
 import { objectIdSchema } from "@/lib/schemas/shared";
 import {
   ACCESS_EXPIRY_PRESETS_DAYS,
@@ -338,6 +339,8 @@ export async function requestAccessAction(
       parsed.data.form,
       parsed.data.turnstileToken,
       ip,
+      "password",
+      await signupGatewayContext(),
     );
     if (result.ok) {
       // Surface the new/updated pending request to the admin queue.
@@ -378,6 +381,7 @@ export async function approveAccessAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_APPROVE);
 
     const { customerId, expiry, override } = approveSchema.parse(input);
+    await assertCustomerInScope(viewer, customerId);
     const { refusal, review } = await checkHold(customerId, override);
     if (refusal) return refusal;
 
@@ -409,6 +413,7 @@ export async function extendAccessAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_APPROVE);
 
     const { customerId, expiry, override } = approveSchema.parse(input);
+    await assertCustomerInScope(viewer, customerId);
     const expiresAt = resolveExpiresAt(expiry);
 
     // Only GIVING more time is an approval decision; shortening never holds.
@@ -459,6 +464,7 @@ export async function rejectAccessAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_APPROVE);
 
     const { customerId, reason } = rejectSchema.parse(input);
+    await assertCustomerInScope(viewer, customerId);
     await rejectRequest(customerId, reason);
 
     await writeAudit({
@@ -484,6 +490,7 @@ export async function revokeAccessAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_APPROVE);
 
     const { customerId, reason } = revokeSchema.parse(input);
+    await assertCustomerInScope(viewer, customerId);
     await revokeGrant(customerId, reason);
 
     await writeAudit({
@@ -513,6 +520,7 @@ export async function bulkApproveAccessAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_APPROVE);
 
     const { customerIds: requested, expiry } = bulkSchema.parse(input);
+    await assertCustomersInScope(viewer, requested);
     const { allowed: customerIds, held } = await splitHeld(requested);
     if (customerIds.length === 0) return bulkResult({ succeeded: [], failed: held });
     const result = withHeld(
@@ -546,6 +554,7 @@ export async function bulkExtendAccessAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_APPROVE);
 
     const { customerIds: requested, expiry } = bulkSchema.parse(input);
+    await assertCustomersInScope(viewer, requested);
     const expiresAt = resolveExpiresAt(expiry);
     const { allowed: customerIds, held } = await splitHeld(requested, expiresAt);
     if (customerIds.length === 0) return bulkResult({ succeeded: [], failed: held });
@@ -584,6 +593,7 @@ export async function bulkRevokeAccessAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_APPROVE);
 
     const { customerIds } = bulkRevokeSchema.parse(input);
+    await assertCustomersInScope(viewer, customerIds);
     const result = await bulkRevoke(customerIds);
 
     await writeAudit({
@@ -609,6 +619,7 @@ export async function bulkRejectAccessAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_APPROVE);
 
     const { customerIds, reason } = bulkRejectSchema.parse(input);
+    await assertCustomersInScope(viewer, customerIds);
     const result = await bulkReject(customerIds, reason);
 
     await writeAudit({
@@ -733,7 +744,7 @@ export async function requestAccessViaGoogle(input: {
       };
     }
 
-    const result = await requestAccessService(parsed.data, "", ip, "google");
+    const result = await requestAccessService(parsed.data, "", ip, "google", await signupGatewayContext());
     if (!result.ok) {
       await refundSignupHandoff(g);
       return result;
@@ -769,6 +780,10 @@ export async function snoozeAccessAction(
     assertAdmin(viewer);
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_APPROVE);
     const { requestId } = snoozeSchema.parse(input);
+    {
+      const req = await prisma.accessRequest.findUnique({ where: { id: requestId }, select: { customerId: true } });
+      if (req) await assertCustomerInScope(viewer, req.customerId);
+    }
     const res = await snoozeRequest(requestId);
     if (!res.ok) return { ok: false, error: "This request was already handled." };
     await writeAudit({
@@ -792,6 +807,10 @@ export async function unsnoozeAccessAction(
     assertAdmin(viewer);
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_APPROVE);
     const { requestId } = snoozeSchema.parse(input);
+    {
+      const req = await prisma.accessRequest.findUnique({ where: { id: requestId }, select: { customerId: true } });
+      if (req) await assertCustomerInScope(viewer, req.customerId);
+    }
     const res = await unsnoozeRequest(requestId);
     if (!res.ok) return { ok: false, error: "This request was already handled." };
     await writeAudit({

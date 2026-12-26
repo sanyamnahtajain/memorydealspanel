@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { orderInScope } from "@/server/auth/gateway-scope";
 import { notFound } from "next/navigation";
 import { after } from "next/server";
 
@@ -39,6 +40,10 @@ export default async function AdminOrderDetailPage({
     notFound();
   }
 
+  // A scoped admin (e.g. Faridabad team) only opens orders of their own shops.
+  if (!(await orderInScope(viewer, parsed.data))) {
+    notFound();
+  }
   const detail = await getOrder(parsed.data);
   if (!detail) {
     notFound();

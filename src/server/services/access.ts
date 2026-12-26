@@ -72,6 +72,15 @@ export async function requestAccess(
   /** "google" skips the captcha — the visitor already proved a Google login
    *  (bot-resistant on its own); the IP rate limiter still applies. */
   via: "password" | "google" = "password",
+  /**
+   * Where the shop signed up: the gateway of the host it used and the team
+   * member whose shop code it entered (src/server/auth/entry-gate.ts
+   * signupGatewayContext). Both null on the main site.
+   */
+  placement: { gatewayId: string | null; handledByAdminId: string | null } = {
+    gatewayId: null,
+    handledByAdminId: null,
+  },
 ): Promise<RequestAccessResult> {
   if (via !== "google") {
     const captcha = await verifyTurnstile(turnstileToken, ip);
@@ -140,6 +149,9 @@ export async function requestAccess(
         email: input.email ?? null,
         gstNumber: input.gstNumber ?? null,
         city: input.city ?? null,
+        // Re-applying through a site moves the shop to that site.
+        gatewayId: placement.gatewayId,
+        handledByAdminId: placement.handledByAdminId,
         status: "PENDING",
         requests: { create: { status: "PENDING" } },
       },
@@ -164,6 +176,8 @@ export async function requestAccess(
       email: input.email ?? null,
       gstNumber: input.gstNumber ?? null,
       city: input.city ?? null,
+      ...(placement.gatewayId ? { gatewayId: placement.gatewayId } : {}),
+      ...(placement.handledByAdminId ? { handledByAdminId: placement.handledByAdminId } : {}),
       status: "PENDING",
       requests: { create: { status: "PENDING" } },
     },
@@ -190,10 +204,12 @@ async function notifyAdminsOfRequest(
   phone: string,
 ): Promise<void> {
   try {
+    const shopRow = await prisma.customer.findUnique({ where: { id: customerId }, select: { gatewayId: true } });
     await prisma.notification.create({
       data: {
         type: "access_request",
-        payload: { customerId, businessName, phone },
+        // gatewayId lets the live feed show it only to that area's team.
+        payload: { customerId, businessName, phone, ...(shopRow?.gatewayId ? { gatewayId: shopRow.gatewayId } : {}) },
       },
     });
   } catch (error) {
@@ -203,11 +219,16 @@ async function notifyAdminsOfRequest(
   try {
     // Typed topic (not the deprecated sendPushToAdmin): staff preferences and
     // the LONG "money is waiting" ring both come from the topic catalogue.
-    await notifyAdmins("admin.access.request", {
-      title: "New access request",
-      body: `${businessName} requested price access`,
-      url: `/admin/requests`,
-    });
+    const shop = await prisma.customer.findUnique({ where: { id: customerId }, select: { gatewayId: true } });
+    await notifyAdmins(
+      "admin.access.request",
+      {
+        title: "New access request",
+        body: `${businessName} requested price access`,
+        url: `/admin/requests`,
+      },
+      { shop: { gatewayId: shop?.gatewayId ?? null } },
+    );
   } catch (error) {
     console.error("[access] failed to send admin push:", error);
   }
@@ -856,11 +877,16 @@ async function notifyAdminsOfRenewal(
     console.error("[access] renewal review failed:", error);
   }
   try {
-    await notifyAdmins("admin.access.renewal", {
-      title: "Access renewal request",
-      body: `${businessName} is asking to renew their price access.${historyLine ? ` ${historyLine}` : ""}`,
-      url: "/admin/requests",
-    });
+    const shop = await prisma.customer.findUnique({ where: { id: customerId }, select: { gatewayId: true } });
+    await notifyAdmins(
+      "admin.access.renewal",
+      {
+        title: "Access renewal request",
+        body: `${businessName} is asking to renew their price access.${historyLine ? ` ${historyLine}` : ""}`,
+        url: "/admin/requests",
+      },
+      { shop: { gatewayId: shop?.gatewayId ?? null } },
+    );
   } catch (error) {
     console.error("[access] renewal push failed:", error);
   }

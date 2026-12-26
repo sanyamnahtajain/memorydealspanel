@@ -1,8 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 import { prisma } from "@/server/db";
 import { resetSwrCache, swrCached } from "@/server/cache/swr";
+import { matchEntryCode, type GatewayEntryCode } from "@/lib/gateway/config";
+import { gatewayForHost, type GatewayRecord } from "@/server/services/gateways";
 import {
   ENTRY_GATE_OFF,
   entryCodeMatches,
@@ -46,6 +48,77 @@ function gateToken(code: string): string {
     .digest("hex");
 }
 
+/* ------------------------------------------------------------------ */
+/* gateways (sub-stores): their own codes, one per team member         */
+/* ------------------------------------------------------------------ */
+//
+// On a gateway host (e.g. fbd.thememorydeals.com) the wall is ALWAYS up and
+// opens only with one of that gateway's codes; the main site's code does not
+// work there and vice versa. The cookie is host-only, so the two sites never
+// share a passed gate. The cookie value is bound to the gateway AND the code,
+// so it also tells sign-up which code (and so which team member) brought the
+// shop in. A gateway with no codes yet lets nobody new in: sign-in still works.
+
+function gatewayCodeToken(gatewayId: string, code: string): string {
+  return createHmac("sha256", gateSecret())
+    .update(`gateway-gate:${gatewayId}:${normalizeEntryCode(code)}`)
+    .digest("hex");
+}
+
+/** Every cookie value that opens this gateway's wall (one per code). */
+export function gatewayGateTokens(gateway: GatewayRecord): string[] {
+  return gateway.entryCodes.map((c) => gatewayCodeToken(gateway.id, c.code));
+}
+
+/** The active gateway served on THIS request's host, or null for the main site. */
+export async function currentGateway(): Promise<GatewayRecord | null> {
+  try {
+    const h = await headers();
+    // `host` only, the same header the proxy routes on (Vercel sets it to the
+    // real host); a client-supplied forwarding header must never pick a site.
+    return await gatewayForHost(h.get("host"));
+  } catch {
+    // Outside a request (scripts, tests): the main site.
+    return null;
+  }
+}
+
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  try {
+    return timingSafeEqual(Buffer.from(a), Buffer.from(b));
+  } catch {
+    return false;
+  }
+}
+
+/** The gateway code THIS device entered (still valid), or null. */
+export async function passedGatewayCode(gateway: GatewayRecord): Promise<GatewayEntryCode | null> {
+  const presented = (await cookies()).get(ENTRY_GATE_COOKIE)?.value;
+  if (!presented) return null;
+  return gateway.entryCodes.find((c) => safeEqual(presented, gatewayCodeToken(gateway.id, c.code))) ?? null;
+}
+
+/** Is a shop code required on this host at all? Gateways always require one. */
+export async function storefrontGateEnabled(): Promise<boolean> {
+  if (await currentGateway()) return true;
+  return (await getEntryGate()).enabled;
+}
+
+/**
+ * Where a NEW shop signing up on this request belongs: the host's gateway and
+ * the team member who owns the code it entered. Main site: both null.
+ */
+export async function signupGatewayContext(): Promise<{
+  gatewayId: string | null;
+  handledByAdminId: string | null;
+}> {
+  const gateway = await currentGateway();
+  if (!gateway) return { gatewayId: null, handledByAdminId: null };
+  const code = await passedGatewayCode(gateway);
+  return { gatewayId: gateway.id, handledByAdminId: code?.adminId ?? null };
+}
+
 export async function getEntryGate(): Promise<EntryGate> {
   try {
     const row = await prisma.storeSettings.findUnique({
@@ -75,6 +148,9 @@ export async function updateEntryGate(gate: EntryGate): Promise<void> {
 
 /** Has THIS device already entered the current code? */
 export async function hasPassedEntryGate(gate?: EntryGate): Promise<boolean> {
+  // A gateway host has its own codes; the main gate config does not apply.
+  const gateway = await currentGateway();
+  if (gateway) return (await passedGatewayCode(gateway)) !== null;
   const resolved = gate ?? (await getEntryGate());
   if (!resolved.enabled) return true;
 
@@ -98,6 +174,19 @@ export async function hasPassedEntryGate(gate?: EntryGate): Promise<boolean> {
  * unlimited guesses would still walk a short code.
  */
 export async function passEntryGate(attempt: string): Promise<boolean> {
+  const gateway = await currentGateway();
+  if (gateway) {
+    const code = matchEntryCode(gateway.entryCodes, attempt);
+    if (!code) return false;
+    (await cookies()).set(ENTRY_GATE_COOKIE, gatewayCodeToken(gateway.id, code.code), {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: GATE_COOKIE_MAX_AGE_S,
+    });
+    return true;
+  }
   const gate = await getEntryGate();
   if (!gate.enabled) return true;
   if (!entryCodeMatches(gate, attempt)) return false;
@@ -158,4 +247,16 @@ export function getEntryGateCached(): Promise<CachedGate> {
       label: "entry gate",
     },
   );
+}
+
+/**
+ * The proxy's view of the wall on one host: whether it is up and every cookie
+ * value that opens it. A gateway host is always walled with its own codes; the
+ * main site uses the main gate. Never throws (falls back to the main gate).
+ */
+export async function getProxyGate(host: string): Promise<{ enabled: boolean; tokens: string[] }> {
+  const gateway = await gatewayForHost(host);
+  if (gateway) return { enabled: true, tokens: gatewayGateTokens(gateway) };
+  const { gate, token } = await getEntryGateCached();
+  return { enabled: gate.enabled, tokens: token ? [token] : [] };
 }

@@ -7,8 +7,10 @@ import { prisma } from "@/server/db";
 import { PAGE_SIZES } from "@/lib/constants";
 import {
   canSeePrices,
+  viewerPricing,
   type ViewerContext,
 } from "@/server/types/viewer";
+import type { GatewayPricing } from "@/lib/gateway/config";
 import {
   toPricedProduct,
   toPublicProduct,
@@ -133,10 +135,11 @@ function publicTaxOpts(row: TaxResolvableRow, ctx: TaxContext): TaxMapOptions {
 function pricedTaxOpts(
   row: TaxResolvableRow,
   ctx: TaxContext,
+  pricing: GatewayPricing | null = null,
 ): PricedTaxMapOptions {
   const effective = productEffectiveTax(row, ctx);
   if (!ctx.enabled) {
-    return { effective: null };
+    return { effective: null, pricing };
   }
   // Pre-index each variant's resolved effective tax so the mapper can look it
   // up by id (variant → product → category → profile precedence).
@@ -163,6 +166,7 @@ function pricedTaxOpts(
   return {
     effective,
     variantEffective: (variantId) => byId.get(variantId) ?? effective,
+    pricing,
   };
 }
 
@@ -341,7 +345,7 @@ export async function listForViewer(
       skip,
       take,
     });
-    return rows.map((row) => toPricedProduct(row, pricedTaxOpts(row, ctx)));
+    return rows.map((row) => toPricedProduct(row, pricedTaxOpts(row, ctx, viewerPricing(viewer))));
   }
   const rows = await prisma.product.findMany({
     where: VISIBLE_WHERE,
@@ -379,7 +383,7 @@ export async function getBySlugForViewer(
       where: { ...VISIBLE_WHERE, slug },
       select: PRICED_DETAIL_SELECT,
     });
-    return row ? toPricedProduct(row, pricedTaxOpts(row, ctx)) : null;
+    return row ? toPricedProduct(row, pricedTaxOpts(row, ctx, viewerPricing(viewer))) : null;
   }
   const row = await prisma.product.findFirst({
     where: { ...VISIBLE_WHERE, slug },
@@ -421,7 +425,7 @@ export async function getByIdForViewer(
       where: { ...VISIBLE_WHERE, id },
       select: PRICED_DETAIL_SELECT,
     });
-    return row ? toPricedProduct(row, pricedTaxOpts(row, ctx)) : null;
+    return row ? toPricedProduct(row, pricedTaxOpts(row, ctx, viewerPricing(viewer))) : null;
   }
   const row = await prisma.product.findFirst({
     where: { ...VISIBLE_WHERE, id },
@@ -465,7 +469,7 @@ export async function listByCategoryForViewer(
       skip,
       take,
     });
-    return rows.map((row) => toPricedProduct(row, pricedTaxOpts(row, ctx)));
+    return rows.map((row) => toPricedProduct(row, pricedTaxOpts(row, ctx, viewerPricing(viewer))));
   }
   const rows = await prisma.product.findMany({
     where,
@@ -497,7 +501,7 @@ export async function listByIdsForViewer(
   if (canSeePrices(viewer)) {
     const rows = await prisma.product.findMany({ where, select: PRICED_SELECT });
     rows.sort(byRank);
-    return rows.map((row) => toPricedProduct(row, pricedTaxOpts(row, ctx)));
+    return rows.map((row) => toPricedProduct(row, pricedTaxOpts(row, ctx, viewerPricing(viewer))));
   }
   const rows = await prisma.product.findMany({ where, select: PUBLIC_FIELDS });
   rows.sort(byRank);
@@ -585,7 +589,7 @@ export async function searchForViewer(
       skip,
       take,
     });
-    return rows.map((row) => toPricedProduct(row, pricedTaxOpts(row, ctx)));
+    return rows.map((row) => toPricedProduct(row, pricedTaxOpts(row, ctx, viewerPricing(viewer))));
   }
   const rows = await prisma.product.findMany({
     where,

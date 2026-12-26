@@ -10,6 +10,7 @@
  * requests.
  */
 
+import { GatewayBadge } from "@/components/admin/gateway/GatewayBadge";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
@@ -222,6 +223,7 @@ export function OrderQueueTable({
                   <p className="truncate text-xs text-muted-foreground">
                     {o.customer?.businessName ?? "—"} · {formatDate(o.placedAt)}
                   </p>
+                  <GatewayBadge label={o.customer?.badge} className="mt-0.5" />
                   <p className="text-xs text-muted-foreground tabular-nums">
                     {o.itemCount} {o.itemCount === 1 ? "item" : "items"} ·{" "}
                     {formatPaise(o.subtotalPaise)}
@@ -262,8 +264,9 @@ export function OrderQueueTable({
                     #{o.orderNumber}
                   </td>
                   <td className="px-3 py-2">
-                    <span className="block max-w-52 truncate">
-                      {o.customer?.businessName ?? "—"}
+                    <span className="flex max-w-52 items-center gap-1.5">
+                      <span className="truncate">{o.customer?.businessName ?? "—"}</span>
+                      <GatewayBadge label={o.customer?.badge} />
                     </span>
                     <span className="block max-w-52 truncate text-xs text-muted-foreground tabular-nums">
                       {o.customer?.phone ?? ""}

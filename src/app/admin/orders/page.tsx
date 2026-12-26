@@ -1,5 +1,9 @@
 import type { Metadata } from "next";
 
+import { gatewayPickFor, orderScopeWhere } from "@/server/auth/gateway-scope";
+import { gatewayBadgeSources, listGatewaysCached } from "@/server/services/gateways";
+import { gatewayBadgeFor } from "@/lib/gateway/config";
+import { GatewayPick } from "@/components/admin/gateway/GatewayPick";
 import { requireAdminPage } from "@/server/auth/require-admin-page";
 import { assertPermission } from "@/server/auth/require-permission";
 import { PERMISSIONS } from "@/lib/permissions";
@@ -41,7 +45,7 @@ const PAGE_SIZE = PAGE_SIZES.admin;
 export default async function AdminOrdersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; q?: string; page?: string; product?: string }>;
+  searchParams: Promise<{ status?: string; q?: string; page?: string; product?: string; gw?: string }>;
 }) {
   const viewer = await requireAdminPage();
   // Reads are gated on the customers-view capability (orders are a customer
@@ -65,16 +69,22 @@ export default async function AdminOrdersPage({
   const page =
     Number.isFinite(parsedPage) && parsedPage > 0 ? Math.trunc(parsedPage) : 1;
 
-  const [items, filteredTotal, counts] = await Promise.all([
+  // Gateway scope (Vivek and Bittu: Faridabad orders only) + the switch.
+  const gateways = await listGatewaysCached();
+  const { pick, options: gwOptions } = gatewayPickFor(viewer, gateways, params.gw);
+  const scope = orderScopeWhere(viewer, pick);
+  const [items, filteredTotal, counts, badges] = await Promise.all([
     listOrders({
       status,
       customer: search,
       productId,
+      scope,
       take: PAGE_SIZE,
       skip: (page - 1) * PAGE_SIZE,
     }),
-    countOrders({ status, customer: search, productId }),
-    orderStatusCounts(),
+    countOrders({ status, customer: search, productId, scope }),
+    orderStatusCounts(scope),
+    gatewayBadgeSources(),
   ]);
 
   const rows: OrderRowDTO[] = items.map((o) => ({
@@ -93,6 +103,7 @@ export default async function AdminOrdersPage({
           contactName: o.customer.contactName,
           phone: o.customer.phone,
           city: o.customer.city,
+          badge: gatewayBadgeFor(badges, { gatewayId: o.customer.gatewayId ?? null, city: o.customer.city }),
         }
       : null,
   }));
@@ -111,6 +122,17 @@ export default async function AdminOrdersPage({
       <div className="space-y-6">
         <PageHeader title="Orders" description={description} />
 
+        <GatewayPick
+          options={gwOptions}
+          active={pick}
+          hrefFor={(v) => {
+            const q = new URLSearchParams();
+            if (status) q.set("status", status);
+            if (v !== "all") q.set("gw", v);
+            const qs = q.toString();
+            return qs ? `/admin/orders?${qs}` : "/admin/orders";
+          }}
+        />
         <OrderQueueTable
           rows={rows}
           counts={counts}

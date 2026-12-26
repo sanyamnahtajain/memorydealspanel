@@ -1,5 +1,6 @@
 "use server";
 
+import { assertOrderInScope, orderScopeWhere } from "@/server/auth/gateway-scope";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { OrderStatus } from "@prisma/client";
@@ -85,6 +86,8 @@ export interface OrderCustomerDTO {
   contactName: string;
   phone: string;
   city: string | null;
+  /** "Local" badge (gateway / local-area shop), when known. */
+  badge?: string | null;
 }
 
 export interface OrderRowDTO {
@@ -374,15 +377,17 @@ export async function listOrdersAction(
     const take = params.take;
     const skip = (params.page - 1) * take;
 
+    const scope = orderScopeWhere(viewer);
     const [items, total, counts] = await Promise.all([
       listOrders({
         status: params.status,
         customer: params.customer,
+        scope,
         take,
         skip,
       }),
-      countOrders({ status: params.status, customer: params.customer }),
-      orderStatusCounts(),
+      countOrders({ status: params.status, customer: params.customer, scope }),
+      orderStatusCounts(scope),
     ]);
 
     return {
@@ -410,6 +415,7 @@ export async function getOrderAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_VIEW);
 
     const orderId = objectIdSchema.parse(id);
+    await assertOrderInScope(viewer, orderId);
     const detail = await getOrder(orderId);
     if (!detail) {
       return { ok: false, error: "Order not found." };
@@ -442,6 +448,7 @@ export async function setOrderStatusAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_EDIT);
 
     const { id, status } = setStatusSchema.parse(input);
+    await assertOrderInScope(viewer, id);
     const result = await setOrderStatus(id, status);
     if (!result.ok) {
       return {
@@ -515,6 +522,7 @@ export async function setOrderAdminNoteAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_EDIT);
 
     const { id, note } = adminNoteSchema.parse(input);
+    await assertOrderInScope(viewer, id);
     const updated = await setAdminNote(id, note);
     if (!updated) {
       return { ok: false, error: "Order not found." };
@@ -551,6 +559,7 @@ export async function setOrderTrackingAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_EDIT);
 
     const { id, tracking } = setTrackingSchema.parse(input);
+    await assertOrderInScope(viewer, id);
     const result = await setOrderTracking(id, tracking);
     if (!result.ok) {
       return { ok: false, error: "Order not found." };
@@ -651,6 +660,7 @@ export async function retractAccessExtensionAction(
     await assertPermission(viewer, PERMISSIONS.CUSTOMERS_APPROVE);
 
     const { id } = retractSchema.parse(input);
+    await assertOrderInScope(viewer, id);
     const result = await retractOrderAccessExtension(id);
     if (!result.ok) {
       switch (result.reason) {
@@ -707,6 +717,7 @@ export async function previewOrderEditAction(
     const viewer = await assertMayEditOrders();
     const id = objectIdSchema.parse(orderId);
     const parsed = orderEditInputSchema.parse(input);
+    await assertOrderInScope(viewer, id);
     const result = await previewOrderEdit(id, { kind: "admin", adminId: viewer.adminId }, parsed);
     if (!result.ok) return orderEditFailureCopy(result.message);
     // Staff always see money.
@@ -722,6 +733,7 @@ export async function applyOrderEditAction(
     const viewer = await assertMayEditOrders();
     const id = objectIdSchema.parse(orderId);
     const parsed = orderEditInputSchema.parse(input);
+    await assertOrderInScope(viewer, id);
     const result = await applyOrderEdit(id, { kind: "admin", adminId: viewer.adminId }, parsed);
     if (!result.ok) return orderEditFailureCopy(result.message);
 

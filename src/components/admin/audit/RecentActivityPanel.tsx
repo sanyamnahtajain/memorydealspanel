@@ -1,4 +1,6 @@
 import { EmptyState } from "@/components/common";
+import { getViewer } from "@/server/auth/viewer";
+import { isScoped } from "@/server/auth/gateway-scope";
 import { FadeUp } from "@/components/motion/primitives";
 import { getRecentAuditForModule } from "@/server/services/audit-query";
 import {
@@ -29,6 +31,9 @@ export async function RecentActivityPanel({
   title = "Recent activity",
   limit = 8,
 }: RecentActivityPanelProps) {
+  // The audit trail spans every shop; a team member limited to one area (e.g.
+  // the Faridabad team) must not read other shops' activity.
+  if (isScoped(await getViewer())) return null;
   const entries = await getRecentAuditForModule(entity, limit);
   // Captured once at request time; `new Date()` keeps this render-pure per lint.
   const now = new Date().getTime();

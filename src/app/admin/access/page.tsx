@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { GatewayPick } from "@/components/admin/gateway/GatewayPick";
+import { customerScopeMatch, gatewayPickFor, isScoped } from "@/server/auth/gateway-scope";
+import { listGatewaysCached } from "@/server/services/gateways";
 import Link from "next/link";
 import { ChevronRight, Megaphone } from "lucide-react";
 
@@ -29,7 +32,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminAccessPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; contact?: string; q?: string; page?: string }>;
+  searchParams: Promise<{ view?: string; contact?: string; q?: string; page?: string; gw?: string }>;
 }) {
   const viewer = await requireAdminPage();
   await assertPermission(viewer, PERMISSIONS.CUSTOMERS_VIEW);
@@ -41,10 +44,14 @@ export default async function AdminAccessPage({
   const pageNum = Number(sp.page ?? "1");
   const page = Number.isFinite(pageNum) && pageNum > 0 ? Math.trunc(pageNum) : 1;
 
+  // Gateway scope (Vivek and Bittu: Faridabad only) + Main / Faridabad switch.
+  const { pick, options: gwOptions } = gatewayPickFor(viewer, await listGatewaysCached(), sp.gw);
+  const scope = customerScopeMatch(viewer, pick);
+
   const now = new Date();
   const [list, counts, offer, canManage, kit] = await Promise.all([
-    getAccessBoardPage({ view, contact, search, page, pageSize: ACCESS_PAGE_SIZE }, now),
-    getAccessBoardCounts(now),
+    getAccessBoardPage({ view, contact, search, page, pageSize: ACCESS_PAGE_SIZE, scope }, now),
+    getAccessBoardCounts(now, scope),
     getLiveOffer(now),
     can(viewer, PERMISSIONS.CUSTOMERS_APPROVE),
     getMessageKit(),
@@ -57,7 +64,7 @@ export default async function AdminAccessPage({
           title="Shop access"
           description="Who can see prices, whose access is ending, and who to call. WhatsApp reminders and calls are logged so the team never double-calls a shop."
         />
-        {offer || canManage ? (
+        {(offer || canManage) && !isScoped(viewer) ? (
           <Link
             href="/admin/access/offer"
             className="flex min-h-14 items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -78,6 +85,17 @@ export default async function AdminAccessPage({
             <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           </Link>
         ) : null}
+        <GatewayPick
+          options={gwOptions}
+          active={pick}
+          hrefFor={(v) => {
+            const q = new URLSearchParams();
+            if (sp.view) q.set("view", sp.view);
+            if (v !== "all") q.set("gw", v);
+            const qs = q.toString();
+            return qs ? `/admin/access?${qs}` : "/admin/access";
+          }}
+        />
         <AccessBoardView
           view={view}
           contact={contact}

@@ -1,7 +1,8 @@
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/server/db";
-import { ejDate, ejNumber, fromEj } from "@/server/lib/ejson";
+import { ejDate, ejIds, ejNumber, fromEj } from "@/server/lib/ejson";
+import { listGatewaysCached } from "@/server/services/gateways";
 import { UserFacingError } from "@/lib/user-facing-error";
 import { QUICK_NOTES, istDayStart } from "@/lib/access-board";
 import {
@@ -106,8 +107,16 @@ const ORDERED: Record<OfferAudience, Prisma.InputJsonObject> = {
 };
 
 /** Shops whose access ended ("Win back") by `at`, by whether they ever ordered. */
-function audienceFilter(audience: OfferAudience, at: Date): Prisma.InputJsonObject {
-  return { ...shopFilter("winback", at), status: { $in: ["APPROVED", "EXPIRED"] }, ...ORDERED[audience] };
+async function audienceFilter(audience: OfferAudience, at: Date): Promise<Prisma.InputJsonObject> {
+  // Shops of a gateway with price offers switched off (e.g. Faridabad) are
+  // never in an offer. `$nin` also matches main-site shops (no gatewayId).
+  const excluded = (await listGatewaysCached()).filter((g) => !g.switches.priceOffers).map((g) => g.id);
+  return {
+    ...shopFilter("winback", at),
+    status: { $in: ["APPROVED", "EXPIRED"] },
+    ...ORDERED[audience],
+    ...(excluded.length ? { gatewayId: { $nin: ejIds(excluded) } } : {}),
+  };
 }
 
 /** Opening order: biggest past business first, then whoever lost access last. */
@@ -129,7 +138,7 @@ async function nextShops(match: Prisma.InputJsonObject, skip: number, limit: num
 
 export async function previewAudience(audience: OfferAudience, now: Date = new Date()): Promise<OfferAudiencePreview> {
   await ensureShopSummaries();
-  const match = audienceFilter(audience, now);
+  const match = await audienceFilter(audience, now);
   const [first, sums] = await Promise.all([
     nextShops(match, 0, 5),
     prisma.customer.aggregateRaw({
@@ -169,7 +178,7 @@ export async function startOffer(
     await prisma.accessOffer.update({ where: { id: held.id }, data: { openKey: held.id } });
   }
   await ensureShopSummaries();
-  if ((await countShops(audienceFilter(input.audience, now))) === 0) {
+  if ((await countShops(await audienceFilter(input.audience, now))) === 0) {
     throw new OfferError("No shop is in this group right now.");
   }
 
@@ -221,7 +230,7 @@ export async function openNextShops(id: string, now: Date = new Date()): Promise
 
   try {
     await ensureShopSummaries();
-    const match = audienceFilter(offer.audience, offer.startsAt);
+    const match = await audienceFilter(offer.audience, offer.startsAt);
     // A shop opened before should have left the filter. If its summary failed
     // to refresh it would still be here, so check the rows too.
     const ids: string[] = [];
@@ -396,7 +405,7 @@ export async function getOfferProgress(offer: OfferInfo, now: Date = new Date())
         },
       ] as Prisma.InputJsonValue[],
     }) as unknown as Promise<Record<string, unknown>[]>,
-    offer.live ? countShops(audienceFilter(offer.audience, new Date(offer.startsAt))) : 0,
+    offer.live ? countShops(await audienceFilter(offer.audience, new Date(offer.startsAt))) : 0,
   ]);
   const n = (k: string) => ejNumber(raw[0]?.[k]);
   return {
@@ -430,7 +439,7 @@ export async function getOfferPage(
   if (total === 0) return { rows: [], steps: {}, ...pager };
 
   if (q.tab === "waiting") {
-    const next = await nextShops(audienceFilter(offer.audience, new Date(offer.startsAt)), skip, pageSize);
+    const next = await nextShops(await audienceFilter(offer.audience, new Date(offer.startsAt)), skip, pageSize);
     return { rows: await getShopEntries(next.map((x) => x.id), now), steps: null, ...pager };
   }
 

@@ -151,8 +151,18 @@ export async function listActiveBillingGroupConfigs(): Promise<BillingGroupConfi
  * Bucket a set of priced lines under the CURRENT rules. The single entry point
  * for cart preview and placement, so both always agree.
  */
-export async function bucketizeCartLines(lines: BucketableLine[]): Promise<BucketedCart> {
-  if (lines.length === 0) return bucketizeLines([], []);
+export async function bucketizeCartLines(
+  lines: BucketableLine[],
+  options: {
+    /**
+     * False for a gateway with billing groups switched off (e.g. Faridabad):
+     * every line lands in the General bucket with no group discount, so the
+     * cart, placement and edits keep the same shape with no 4% / 6% rules.
+     */
+    enabled?: boolean;
+  } = {},
+): Promise<BucketedCart> {
+  if (lines.length === 0 || options.enabled === false) return bucketizeLines(lines, []);
   const groups = await listActiveBillingGroupConfigs();
   return bucketizeLines(lines, groups);
 }

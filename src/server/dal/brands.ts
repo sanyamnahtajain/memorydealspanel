@@ -5,7 +5,7 @@ import { swrCached } from "@/server/cache/swr";
 import { treeOrder } from "@/lib/category-order";
 import { applyBrandLayout, parseBrandLayout, type BrandCategoryEntry } from "@/lib/brand-layout";
 import { PAGE_SIZES } from "@/lib/constants";
-import { canSeePrices, type ViewerContext } from "@/server/types/viewer";
+import { canSeePrices, viewerPricing, type ViewerContext } from "@/server/types/viewer";
 import {
   toPricedProduct,
   toPublicProduct,
@@ -305,7 +305,7 @@ export async function listByBrandForViewer(
       skip,
       take,
     });
-    return rows.map((row) => toPricedProduct(row));
+    return rows.map((row) => toPricedProduct(row, { effective: null, pricing: viewerPricing(viewer) }));
   }
   const rows = await prisma.product.findMany({
     where,

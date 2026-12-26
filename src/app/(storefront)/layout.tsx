@@ -11,6 +11,10 @@ import { SLABY_BRANDING_OFF, type SlabyBrandingConfig } from "@/lib/slaby/brandi
 import { ReelsAvailabilityProvider } from "@/components/storefront/reels/ReelsAvailability";
 import { SlabyBrandingProvider } from "@/components/slaby/SlabyBrandingProvider";
 import { WhatsAppFloat } from "@/components/storefront/WhatsAppFloat";
+import { WrongSiteNotice } from "@/components/storefront/WrongSiteNotice";
+import { currentGateway } from "@/server/auth/entry-gate";
+import { gatewayById } from "@/server/services/gateways";
+import { siteBaseUrl } from "@/app/seo-site-url";
 
 /**
  * Storefront layout — the few facts the shell and the client need on every
@@ -49,6 +53,21 @@ export default async function StorefrontLayout({
     resolveViewer(),
   ]);
   const hasSession = (cookieStore.get(SESSION_COOKIE)?.value ?? "") !== "";
+
+  // Each shop uses its own site (gateway). A signed-in shop on the wrong one is
+  // pointed to its own address instead of shopping here.
+  if (viewer.kind === "customer") {
+    const here = await currentGateway();
+    const mine = viewer.gatewayId ?? null;
+    if ((here?.id ?? null) !== mine) {
+      const own = mine ? await gatewayById(mine) : null;
+      const href = own ? `https://${own.host}/` : `${siteBaseUrl().replace(/\/+$/, "")}/`;
+      const label = own ? own.host : siteBaseUrl().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+      // A gateway that no longer exists has nowhere to send the shop: let it browse.
+      if (own || !mine) return <WrongSiteNotice href={href} siteLabel={label} />;
+    }
+  }
+
   const whatsappHref = whatsappContactHrefForViewer(viewer);
   return (
     <ReelsAvailabilityProvider available={reels.length > 0}>

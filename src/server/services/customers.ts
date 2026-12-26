@@ -45,6 +45,8 @@ export interface CustomerListItem {
   priceAccess: boolean;
   /** Expiry of the current live grant, or null when unlimited / none. */
   expiresAt: Date | null;
+  /** The shop's gateway (null = main site). */
+  gatewayId: string | null;
 }
 
 const LIST_SELECT = {
@@ -55,6 +57,7 @@ const LIST_SELECT = {
   email: true,
   gstNumber: true,
   city: true,
+  gatewayId: true,
   status: true,
   notes: true,
   lastLoginAt: true,
@@ -98,6 +101,7 @@ function toListItem(row: CustomerListRow, now: Date): CustomerListItem {
     createdAt: row.createdAt,
     priceAccess: row.status === "APPROVED" && live,
     expiresAt,
+    gatewayId: row.gatewayId ?? null,
   };
 }
 
@@ -114,6 +118,8 @@ export interface ListCustomersFilter {
   take?: number;
   /** Rows to skip (simple offset pagination). */
   skip?: number;
+  /** Gateway scope of the admin asking (src/server/auth/gateway-scope.ts). */
+  scope?: Prisma.CustomerWhereInput;
 }
 
 /**
@@ -123,7 +129,7 @@ export interface ListCustomersFilter {
 export async function listCustomers(
   filter: ListCustomersFilter = {},
 ): Promise<CustomerListItem[]> {
-  const where: Prisma.CustomerWhereInput = {};
+  const where: Prisma.CustomerWhereInput = { ...(filter.scope ?? {}) };
   if (filter.status) {
     where.status = filter.status;
   }
@@ -150,9 +156,9 @@ export async function listCustomers(
 
 /** Count customers matching the same filter (for pagination). */
 export async function countCustomers(
-  filter: Pick<ListCustomersFilter, "status" | "search"> = {},
+  filter: Pick<ListCustomersFilter, "status" | "search" | "scope"> = {},
 ): Promise<number> {
-  const where: Prisma.CustomerWhereInput = {};
+  const where: Prisma.CustomerWhereInput = { ...(filter.scope ?? {}) };
   if (filter.status) {
     where.status = filter.status;
   }
@@ -168,11 +174,12 @@ export async function countCustomers(
 }
 
 /** Aggregate customer counts per status (for the requests/customers header). */
-export async function customerStatusCounts(): Promise<
-  Record<CustomerStatus, number>
-> {
+export async function customerStatusCounts(
+  scope: Prisma.CustomerWhereInput = {},
+): Promise<Record<CustomerStatus, number>> {
   const grouped = await prisma.customer.groupBy({
     by: ["status"],
+    where: scope,
     _count: { _all: true },
   });
   const counts: Record<CustomerStatus, number> = {
@@ -272,6 +279,10 @@ export async function getCustomer(id: string): Promise<CustomerDetail | null> {
 /* ----------------------------------------------------------------------- */
 
 export interface AddCustomerData {
+  /** Gateway the shop belongs to (a scoped team member adds into theirs). */
+  gatewayId?: string | null;
+  /** Team member who brought the shop in. */
+  handledByAdminId?: string | null;
   businessName: string;
   contactName: string;
   /** Canonical +91XXXXXXXXXX (validated/normalized by the caller). */
@@ -325,6 +336,8 @@ export async function addCustomerManually(
       email: data.email ?? null,
       gstNumber: data.gstNumber ?? null,
       city: data.city ?? null,
+      ...(data.gatewayId ? { gatewayId: data.gatewayId } : {}),
+      ...(data.handledByAdminId ? { handledByAdminId: data.handledByAdminId } : {}),
       status: "PENDING",
       requests: { create: { status: "PENDING" } },
     },

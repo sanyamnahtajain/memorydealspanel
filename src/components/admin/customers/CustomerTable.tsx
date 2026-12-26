@@ -1,5 +1,6 @@
 "use client";
 
+import { GatewayBadge } from "@/components/admin/gateway/GatewayBadge";
 import { ReviewLevelPill, TrafficLight } from "@/components/admin/requests/AccessReview";
 import { formatPaise } from "@/lib/money";
 import * as React from "react";
@@ -238,7 +239,10 @@ export function CustomerTable({
                   aria-label={`Select ${c.businessName}`}
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">{c.businessName}</p>
+                  <p className="flex min-w-0 items-center gap-1.5 font-medium">
+                    <span className="truncate">{c.businessName}</span>
+                    <GatewayBadge label={c.badge} />
+                  </p>
                   <p className="truncate text-xs text-muted-foreground">
                     {c.phone} · {c.expiresAt ? `expires ${formatDate(c.expiresAt)}` : "—"}
                   </p>
@@ -289,7 +293,12 @@ export function CustomerTable({
                       aria-label={`Select ${c.businessName}`}
                     />
                   </td>
-                  <td className="px-3 py-2 font-medium">{c.businessName}</td>
+                  <td className="px-3 py-2 font-medium">
+                    <span className="inline-flex items-center gap-1.5">
+                      {c.businessName}
+                      <GatewayBadge label={c.badge} />
+                    </span>
+                  </td>
                   <td className="px-3 py-2 text-muted-foreground">{c.contactName}</td>
                   <td className="px-3 py-2 tabular-nums text-muted-foreground">{c.phone}</td>
                   <td className="px-3 py-2">

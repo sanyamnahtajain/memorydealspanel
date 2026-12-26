@@ -1,5 +1,6 @@
 import { hasPermission, type Permission } from "@/lib/permissions";
 import type { CustomerStatus } from "@/lib/schemas/shared";
+import { MAIN_SWITCHES, type GatewayPricing, type GatewaySwitches } from "@/lib/gateway/config";
 
 /**
  * ViewerContext is computed once per request (middleware/session lookup)
@@ -20,6 +21,15 @@ export interface CustomerViewer {
    */
   priceAccess: boolean;
   status: CustomerStatus;
+  /** The shop's gateway (sub-store); absent or null = the main site. */
+  gatewayId?: string | null;
+  /**
+   * That gateway's price rules, loaded with the viewer so every price path
+   * applies them (src/lib/gateway/pricing.ts). Absent or null = normal rates.
+   */
+  pricing?: GatewayPricing | null;
+  /** That gateway's on/off features (delivery charge, billing groups, coupons, offers). */
+  switches?: GatewaySwitches;
 }
 
 export interface AdminViewer {
@@ -34,6 +44,11 @@ export interface AdminViewer {
    * wildcard flows through verbatim and is expanded by `hasPermission`.
    */
   permissions: string[];
+  /**
+   * Gateway scope: absent or empty = sees every shop. Otherwise the admin only
+   * sees and acts on shops of these gateways (src/server/auth/gateway-scope.ts).
+   */
+  gatewayIds?: string[];
 }
 
 export type ViewerContext = AnonViewer | CustomerViewer | AdminViewer;
@@ -90,4 +105,14 @@ export function canSeePrices(viewer: ViewerContext): boolean {
  */
 export function canContactOnWhatsApp(viewer: ViewerContext): boolean {
   return canSeePrices(viewer);
+}
+
+/** The price rules this viewer is priced under (null = normal rates). Admins see normal rates. */
+export function viewerPricing(viewer: ViewerContext): GatewayPricing | null {
+  return viewer.kind === "customer" ? (viewer.pricing ?? null) : null;
+}
+
+/** Which store features apply to this viewer's shop (main site: all of them). */
+export function viewerSwitches(viewer: ViewerContext): GatewaySwitches {
+  return viewer.kind === "customer" ? (viewer.switches ?? MAIN_SWITCHES) : MAIN_SWITCHES;
 }

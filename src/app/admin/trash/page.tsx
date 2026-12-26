@@ -40,6 +40,8 @@ export default async function AdminTrashPage({
   if (!isAdmin(viewer)) {
     redirect("/admin/login");
   }
+  // Store-wide: not for a team member limited to one area.
+  if ((viewer.gatewayIds ?? []).length > 0) redirect("/admin/access");
 
   const { page: pageParam } = await searchParams;
   const parsedPage = Number(pageParam ?? "1");

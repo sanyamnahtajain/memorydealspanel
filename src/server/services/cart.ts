@@ -5,6 +5,8 @@ import { prisma } from "@/server/db";
 import type { CustomerViewer, ViewerContext } from "@/server/types/viewer";
 import { canSeePrices } from "@/server/types/viewer";
 import { bucketizeCartLines } from "@/server/services/billing-groups";
+import { MAIN_SWITCHES, type GatewayPricing } from "@/lib/gateway/config";
+import { gatewayUnitPaise, type PriceTarget } from "@/lib/gateway/pricing";
 import { lineKey } from "@/lib/billing-groups/snapshot";
 import type { BucketedCart } from "@/lib/billing-groups/types";
 import type { StockStatus } from "@/lib/schemas/shared";
@@ -513,6 +515,10 @@ async function resolveUnit(
   productId: string,
   variantId: string | null,
   ctx: CartTaxContext | null = null,
+  // The shop's gateway price rules (src/lib/gateway/pricing.ts); null = normal
+  // rates. Must be the SAME rules orders.ts priceLine applies, so the cart total
+  // and the placed order never disagree.
+  pricing: GatewayPricing | null = null,
 ): Promise<ResolvedUnit | null> {
   const product = await prisma.product.findUnique({
     where: { id: productId },
@@ -552,13 +558,13 @@ async function resolveUnit(
         stockStatus: "OUT_OF_STOCK",
         // Variant gone → fall back to the product price for display; the line
         // is inactive anyway (excluded from any order).
-        pricePaise: product.price,
+        pricePaise: gatewayUnitPaise(product.price, unitTarget(product, null), pricing),
         active: false,
         // Line is inactive/excluded; no tax preview needed.
         effectiveTax: null,
       };
     }
-    return resolveVariantUnit(product, variant, productActive, baseBrand, ctx);
+    return resolveVariantUnit(product, variant, productActive, baseBrand, ctx, pricing);
   }
 
   return {
@@ -578,10 +584,20 @@ async function resolveUnit(
       product.category?.defaultAllocation,
     ),
     stockStatus: product.stockStatus,
-    pricePaise: product.price,
+    pricePaise: gatewayUnitPaise(product.price, unitTarget(product, null), pricing),
     // A variant-based product ordered without a variant is not orderable.
     active: productActive && !product.hasVariants,
     effectiveTax: productEffectiveTax(ctx, product),
+  };
+}
+
+/** The ids a gateway price rule matches on, for one cart line. */
+function unitTarget(product: ProductRow, variantId: string | null): PriceTarget {
+  return {
+    productId: product.id,
+    variantId,
+    brandId: product.brandId ?? null,
+    categoryId: product.categoryId ?? null,
   };
 }
 
@@ -591,6 +607,7 @@ function resolveVariantUnit(
   productActive: boolean,
   baseBrand: string | null,
   ctx: CartTaxContext | null,
+  pricing: GatewayPricing | null = null,
 ): ResolvedUnit {
   const variantActive = variant.status === "ACTIVE";
   return {
@@ -610,7 +627,7 @@ function resolveVariantUnit(
       product.category?.defaultAllocation,
     ),
     stockStatus: variant.stockStatus,
-    pricePaise: variant.price,
+    pricePaise: gatewayUnitPaise(variant.price, unitTarget(product, variant.id), pricing),
     effectiveTax: variantEffectiveTax(ctx, product, variant),
     active: productActive && variantActive,
   };
@@ -688,7 +705,7 @@ export async function getCart(viewer: CustomerViewer): Promise<Cart> {
   let anyTaxed = false;
 
   for (const row of rows) {
-    const unit = await resolveUnit(row.productId, row.variantId ?? null, ctx);
+    const unit = await resolveUnit(row.productId, row.variantId ?? null, ctx, viewer.pricing ?? null);
     // Product row vanished entirely — surface as an inactive placeholder so the
     // customer can remove it; never counted toward a total.
     const issues: CartLineIssue[] = [];
@@ -908,6 +925,7 @@ export async function getCart(viewer: CustomerViewer): Promise<Cart> {
           categoryId: l.categoryId,
           lineTotalPaise: l.lineTotalPaise as number,
         })),
+      { enabled: (viewer.switches ?? MAIN_SWITCHES).billingGroups },
     );
   }
 

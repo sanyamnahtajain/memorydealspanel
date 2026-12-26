@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { requireAdminPage } from "@/server/auth/require-admin-page";
+import { requireUnscopedAdminPage } from "@/server/auth/require-admin-page";
 import {
   listSessions,
   type SessionKind,
@@ -34,7 +34,7 @@ export default async function AdminSessionsPage({
 }: {
   searchParams: Promise<{ kind?: string; page?: string }>;
 }) {
-  await requireAdminPage();
+  await requireUnscopedAdminPage();
   const sp = await searchParams;
 
   const kind = parseKind(sp.kind);

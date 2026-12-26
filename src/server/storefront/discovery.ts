@@ -5,7 +5,7 @@ import {
 } from "@/lib/search-normalize";
 import { prisma } from "@/server/db";
 import { PAGE_SIZES } from "@/lib/constants";
-import { canSeePrices, type ViewerContext } from "@/server/types/viewer";
+import { canSeePrices, viewerPricing, type ViewerContext } from "@/server/types/viewer";
 import {
   toPricedProduct,
   toPublicProduct,
@@ -381,7 +381,7 @@ export async function discoverProducts(
     const hasMore = rows.length > take;
     const page = hasMore ? rows.slice(0, take) : rows;
     return {
-      items: page.map((row) => toPricedProduct(row)),
+      items: page.map((row) => toPricedProduct(row, { effective: null, pricing: viewerPricing(viewer) })),
       nextCursor: hasMore ? page[page.length - 1]!.id : null,
       total,
       priceApplied,

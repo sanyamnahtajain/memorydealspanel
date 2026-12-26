@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 
 import { prisma } from "@/server/db";
 import { resolveViewer } from "@/server/auth/viewer";
-import { canSeePrices, isCustomer } from "@/server/types/viewer";
+import { canSeePrices, isCustomer, viewerSwitches } from "@/server/types/viewer";
+import { DELIVERY_RULES_OFF } from "@/lib/delivery";
 import { getCart, cartCountForViewer } from "@/server/services/cart";
 import { listActiveBillingGroupConfigs } from "@/server/services/billing-groups";
 import type { GroupRules } from "@/components/storefront/billing/bucket-math";
@@ -58,15 +59,20 @@ export default async function CartPage() {
   // The rules themselves go to the client so a value-banded charge tracks the
   // cart live; the server value is the first paint and the fallback. These are
   // published shipping terms, not anything gated.
-  const deliveryRules = await getDeliveryRules();
-  const delivery = await getDeliveryTerms(cart.subtotalPaise ?? 0);
+  // A gateway with delivery switched off (e.g. Faridabad) shows and charges
+  // nothing: the same "off" rules the server uses at placement.
+  const switches = viewerSwitches(viewer);
+  const deliveryRules = switches.deliveryCharge ? await getDeliveryRules() : DELIVERY_RULES_OFF;
+  const delivery = switches.deliveryCharge
+    ? await getDeliveryTerms(cart.subtotalPaise ?? 0)
+    : { disclosure: null, chargePaise: 0 };
   // Owner's billing notice (Settings → Ordering); null hides it.
   const cartNotice = await getCartNotice();
 
   // Billing-group tiers (ids + tiers ONLY — no matcher/brand data) so the
   // client can re-run each bucket's tier math across optimistic quantity
   // changes. Only for a priced viewer whose cart was actually bucketed.
-  const groupRules: GroupRules[] = cart.billing
+  const groupRules: GroupRules[] = cart.billing && switches.billingGroups
     ? (await listActiveBillingGroupConfigs()).flatMap((g) =>
         g.rules
           .filter((r) => r.kind === "tieredPercent")

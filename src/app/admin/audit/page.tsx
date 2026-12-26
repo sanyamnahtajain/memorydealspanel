@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { XIcon, HistoryIcon } from "lucide-react";
 
-import { requireAdminPage } from "@/server/auth/require-admin-page";
+import { requireUnscopedAdminPage } from "@/server/auth/require-admin-page";
 import { listAudit } from "@/server/services/audit-query";
 import { humanizeAction, relativeTime } from "@/lib/audit-format";
 import { AdminShell } from "@/components/shell/AdminShell";
@@ -27,7 +27,7 @@ export default async function AuditLogPage({
 }: {
   searchParams: Promise<{ entity?: string; entityId?: string; page?: string }>;
 }) {
-  await requireAdminPage();
+  await requireUnscopedAdminPage();
   const sp = await searchParams;
 
   const { entries, total, page, pageCount, pageSize } = await listAudit({

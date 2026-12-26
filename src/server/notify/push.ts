@@ -334,6 +334,15 @@ function withTopicDefaults(
 export async function notifyAdmins(
   topicKey: NotifyTopicKey,
   payload: Omit<PushPayload, "url"> & { url?: string },
+  options: {
+    /**
+     * The shop this alert is about. When given, an admin limited to some
+     * gateways (e.g. the Faridabad team) hears it only for shops of those
+     * gateways, so a main-site shop's name never reaches them. Admins who see
+     * every shop always hear it. Omit for store-wide alerts.
+     */
+    shop?: { gatewayId: string | null };
+  } = {},
 ): Promise<SendPushResult> {
   if (!ensureVapid()) {
     console.debug(`[push] VAPID keys not set — skipping push: ${payload.title}`);
@@ -353,14 +362,23 @@ export async function notifyAdmins(
 
   // One query for every admin that owns a subscribed device.
   const prefsById = new Map<string, ReturnType<typeof parseNotifyPrefs>>();
+  const outOfScope = new Set<string>();
   if (adminIds.length > 0) {
     try {
       const admins = await prisma.admin.findMany({
         where: { id: { in: adminIds } },
-        select: { id: true, notifyPrefs: true },
+        select: { id: true, notifyPrefs: true, gatewayIds: true },
       });
       for (const admin of admins) {
         prefsById.set(admin.id, parseNotifyPrefs(admin.notifyPrefs));
+        const scoped = (admin.gatewayIds ?? []).length > 0;
+        if (
+          options.shop &&
+          scoped &&
+          !(options.shop.gatewayId && admin.gatewayIds.includes(options.shop.gatewayId))
+        ) {
+          outOfScope.add(admin.id);
+        }
       }
     } catch (error) {
       // Preference lookup must never silence an operational alert.
@@ -371,6 +389,7 @@ export async function notifyAdmins(
   let muted = 0;
   const wanted = subscriptions.filter((subscription) => {
     if (!subscription.adminId) return true; // legacy row — opted in
+    if (outOfScope.has(subscription.adminId)) return false; // another area's shop
     const prefs = prefsById.get(subscription.adminId);
     if (!prefs) return true; // unknown admin — fail open, staff alerts matter
     if (wantsTopic(prefs, topicKey)) return true;

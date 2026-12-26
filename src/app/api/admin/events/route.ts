@@ -51,14 +51,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       take: PAGE_SIZE,
       select: { id: true, type: true, payload: true, createdAt: true },
     });
-    events = rows.map((row) => {
+    // An admin limited to some gateways (e.g. the Faridabad team) only gets
+    // events about shops of those gateways; the cursor still moves past the
+    // rest so nothing is re-polled.
+    const scoped = viewer.gatewayIds ?? [];
+    events = rows.flatMap((row) => {
       if (row.createdAt > cursor) cursor = row.createdAt;
-      return {
-        id: row.id,
-        type: row.type,
-        payload: (row.payload ?? {}) as Record<string, unknown>,
-        createdAt: row.createdAt.toISOString(),
-      };
+      const payload = (row.payload ?? {}) as Record<string, unknown>;
+      if (scoped.length > 0 && !(typeof payload.gatewayId === "string" && scoped.includes(payload.gatewayId))) {
+        return [];
+      }
+      return [{ id: row.id, type: row.type, payload, createdAt: row.createdAt.toISOString() }];
     });
   } catch (error) {
     // A transient DB hiccup answers empty with the SAME cursor, so the next

@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { currentGateway } from "@/server/auth/entry-gate";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { prisma } from "@/server/db";
 import { hashPassword } from "@/server/auth/password";
@@ -53,7 +54,16 @@ export function googleOAuthConfigured(): boolean {
   return Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 }
 
-export function googleRedirectUri(): string {
+/**
+ * The OAuth callback URL. On a gateway host (e.g. fbd.thememorydeals.com) the
+ * round trip must come back to THAT host: the session cookie is host-only, and
+ * a shop signing in on its own site must land signed in there. That host's
+ * callback must be registered in the Google Cloud console alongside the main
+ * one. Begin and token exchange both run on the same host, so they agree.
+ */
+export async function googleRedirectUri(): Promise<string> {
+  const gateway = await currentGateway();
+  if (gateway) return `https://${gateway.host}/auth/google/callback`;
   return `${siteBaseUrl().replace(/\/+$/, "")}/auth/google/callback`;
 }
 
@@ -90,7 +100,7 @@ export async function beginGoogleFlow(returnTo?: string | null): Promise<{ autho
 
   const url = new URL(AUTHORIZE_URL);
   url.searchParams.set("client_id", clientId);
-  url.searchParams.set("redirect_uri", googleRedirectUri());
+  url.searchParams.set("redirect_uri", await googleRedirectUri());
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", "openid email profile");
   url.searchParams.set("state", state);
@@ -161,7 +171,7 @@ export async function completeGoogleCallback(input: {
         code: input.code,
         client_id: clientId,
         client_secret: clientSecret,
-        redirect_uri: googleRedirectUri(),
+        redirect_uri: await googleRedirectUri(),
         grant_type: "authorization_code",
         code_verifier: state.pkceVerifier,
       }),

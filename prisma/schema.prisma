@@ -215,6 +215,14 @@ model Customer {
   gstStateCode           String?
   placeOfSupplyStateCode String?
   city         String?
+  // Gateway (sub-store) this shop belongs to, fixed at sign-up by the site and
+  // shop code it used (src/server/services/gateways.ts). Null = the main site.
+  // Prices, delivery, discounts and offers follow THIS, not the host the shop
+  // happens to open, so a gateway shop can never see main-site rates.
+  gatewayId        String?  @db.ObjectId
+  gateway          Gateway? @relation(fields: [gatewayId], references: [id])
+  // The team member whose shop code the shop signed up with (auto "handled by").
+  handledByAdminId String?  @db.ObjectId
   status       CustomerStatus  @default(PENDING)
   notes        String?
   accessGrants AccessGrant[]
@@ -262,6 +270,7 @@ model Customer {
   @@index([ordersValuePaise, accessEndsAt])
   @@index([cartValuePaise, accessEndsAt])
   @@index([summaryVersion])
+  @@index([gatewayId, status])
 }
 
 // A WhatsApp text the team wrote for one situation (`use`, a key of MESSAGE_USES
@@ -472,6 +481,11 @@ model Admin {
   isActive     Boolean   @default(true)
   roleId       String?   @db.ObjectId
   role         Role?     @relation(fields: [roleId], references: [id])
+  // Gateway scope: empty = sees every shop (owner, unscoped team). Otherwise the
+  // admin sees and acts on ONLY shops, requests, orders and follow-ups of these
+  // gateways (src/server/auth/gateway-scope.ts). "main" is not a gateway id; a
+  // scoped admin never sees main-site shops.
+  gatewayIds   String[]  @default([]) @db.ObjectId
   // Per-person notification preferences — see src/lib/notify/prefs.ts.
   notifyPrefs  Json?
   lastLoginAt  DateTime?
@@ -864,6 +878,9 @@ model Order {
   // a real money line — every reader treats missing as 0, so those orders keep
   // their exact historical total.
   deliveryChargePaise Int?
+  // Gateway the order was placed under (frozen; null = main site). Unit prices
+  // in `items` already carry that gateway's price rules.
+  gatewayId          String?   @db.ObjectId
   // Set when placing this order AUTO-EXTENDED the customer's access (the
   // +30-days reward). Lets the admin see it and ROLL IT BACK on cancellation
   // (anti-abuse: junk orders to farm access). {days, previousExpiresAt,
@@ -912,6 +929,44 @@ model SellerTaxProfile {
 }
 
 // ── Store settings ──────────────────────────────────────────────────────────
+// A gateway (sub-store) such as Faridabad: its own host and shop codes, its own
+// price rules and switches, run from the same catalogue, database and admin.
+// The main site is NOT a row: null gatewayId everywhere means "main". Every rule
+// here is admin-configurable so a new city needs no code. JSON shapes are parsed
+// defensively in src/lib/gateway/config.ts.
+model Gateway {
+  id          String     @id @default(auto()) @map("_id") @db.ObjectId
+  // Short stable key used in URLs and filters, e.g. "fbd".
+  slug        String     @unique
+  name        String
+  // Storefront host without scheme, e.g. "fbd.thememorydeals.com". Lower-case.
+  host        String     @unique
+  isActive    Boolean    @default(true)
+  // Badge shown on the gateway's shops in admin ("Local").
+  badgeLabel  String     @default("Local")
+  // Cities counted as this gateway's area (spellings included); used for the
+  // badge on shops that signed up on the main site and to point them here.
+  localCities String[]   @default([])
+  // [{ id, code, adminId?, label? }]: entry codes, each optionally owned by a
+  // team member, who then becomes the shop's handledByAdminId.
+  entryCodes  Json       @default("[]")
+  // [{ id, scope: "all"|"brand"|"category"|"product"|"variant", targetId?,
+  //    kind: "pct"|"fixed", value }]: see src/lib/gateway/pricing.ts.
+  priceRules  Json       @default("[]")
+  // Rounding of adjusted prices, in rupees (1 = nearest Re 1). 0 = exact paise.
+  roundToRupees Int      @default(1)
+  // Switches. Off = the feature does not exist for this gateway's shops.
+  deliveryCharge Boolean @default(false)
+  billingGroups  Boolean @default(false)
+  coupons        Boolean @default(false)
+  priceOffers    Boolean @default(false)
+  // Default access days when approving one of its shops (team can still pick).
+  defaultAccessDays Int  @default(30)
+  customers   Customer[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
 // A single settings document for order-flow configuration (the SellerTaxProfile
 // pattern): exactly one row (fixed `key`), upserted on first read. Extend this
 // model for future store-wide knobs instead of adding new singletons.

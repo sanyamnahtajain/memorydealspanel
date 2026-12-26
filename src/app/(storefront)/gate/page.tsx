@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { APP_NAME } from "@/lib/constants";
-import { getEntryGate, hasPassedEntryGate } from "@/server/auth/entry-gate";
+import { hasPassedEntryGate, storefrontGateEnabled } from "@/server/auth/entry-gate";
 import { getSlabyBranding } from "@/server/services/store-settings";
 import { slabyPlacementOn } from "@/lib/slaby/branding";
 import { GatePageClient } from "./GatePageClient";
@@ -40,8 +40,7 @@ export default async function GatePage({
   const { next } = await searchParams;
   const destination = safeNext(next);
 
-  const gate = await getEntryGate();
-  if (!gate.enabled || (await hasPassedEntryGate(gate))) {
+  if (!(await storefrontGateEnabled()) || (await hasPassedEntryGate())) {
     redirect(destination);
   }
 

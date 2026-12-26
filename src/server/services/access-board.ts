@@ -1,5 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
+import { gatewayBadgeSources, listGatewaysCached } from "@/server/services/gateways";
+import { gatewayBadgeFor } from "@/lib/gateway/config";
 import { prisma } from "@/server/db";
 import { ejDate, ejDateOrNull, ejIds, ejNumber, fromEj } from "@/server/lib/ejson";
 import {
@@ -133,6 +135,7 @@ const SHOP_FIELDS = {
   cartValuePaise: 1,
   cartLines: 1,
   cartUpdatedAt: 1,
+  gatewayId: 1,
 };
 
 type RawShop = Record<keyof typeof SHOP_FIELDS | "_id", unknown>;
@@ -175,6 +178,8 @@ export interface AccessBoardQuery {
   search?: string;
   page?: number;
   pageSize?: number;
+  /** Gateway scope of the admin asking (src/server/auth/gateway-scope.ts customerScopeMatch). */
+  scope?: Filter;
 }
 
 /** One page of any list of shops. */
@@ -191,7 +196,14 @@ export async function getAccessBoardPage(q: AccessBoardQuery, now: Date = new Da
   await ensureShopSummaries();
   const pageSize = Math.min(Math.max(q.pageSize ?? ACCESS_PAGE_SIZE, 1), 1000);
   const page = Math.max(1, Math.trunc(q.page ?? 1));
-  const match: Filter = { $and: [shopFilter(q.view, now), ...contactFilter(q.contact, now), ...searchFilter(q.search)] };
+  const match: Filter = {
+    $and: [
+      shopFilter(q.view, now),
+      ...contactFilter(q.contact, now),
+      ...searchFilter(q.search),
+      ...(q.scope && Object.keys(q.scope).length ? [q.scope] : []),
+    ],
+  };
   const [raw, total] = await Promise.all([
     findShops(match, { sort: sortFor(q.view), skip: (page - 1) * pageSize, limit: pageSize }),
     countShops(match),
@@ -200,9 +212,15 @@ export async function getAccessBoardPage(q: AccessBoardQuery, now: Date = new Da
 }
 
 /** Tab counts — the same filters as the lists, so a count always matches. */
-export async function getAccessBoardCounts(now: Date = new Date()): Promise<Record<AccessView, number>> {
+export async function getAccessBoardCounts(
+  now: Date = new Date(),
+  scope: Filter = {},
+): Promise<Record<AccessView, number>> {
   await ensureShopSummaries();
-  const counts = await Promise.all(ACCESS_VIEWS.map((v) => countShops(shopFilter(v, now))));
+  const scoped = Object.keys(scope).length > 0;
+  const counts = await Promise.all(
+    ACCESS_VIEWS.map((v) => countShops(scoped ? { $and: [shopFilter(v, now), scope] } : shopFilter(v, now))),
+  );
   return Object.fromEntries(ACCESS_VIEWS.map((v, i) => [v, counts[i]])) as Record<AccessView, number>;
 }
 
@@ -323,7 +341,7 @@ const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ?
 async function toEntries(raw: RawShop[], now: Date): Promise<AccessBoardEntry[]> {
   if (raw.length === 0) return [];
   const ids = raw.map((r) => String(fromEj(r._id)));
-  const [followUps, requests, recent] = await Promise.all([
+  const [followUps, requests, recent, badges, gateways] = await Promise.all([
     latestFollowUps(ids),
     prisma.accessRequest.findMany({
       where: { customerId: { in: ids }, status: { in: ["PENDING", "SNOOZED"] } },
@@ -339,8 +357,11 @@ async function toEntries(raw: RawShop[], now: Date): Promise<AccessBoardEntry[]>
       },
       _count: { _all: true },
     }),
+    gatewayBadgeSources(),
+    listGatewaysCached(),
   ]);
   const requested = new Set(requests.map((r) => r.customerId));
+  const siteOf = new Map(gateways.map((g) => [g.id, `https://${g.host}`]));
   const recentCount = new Map(recent.map((r) => [r.customerId, r._count._all]));
 
   return raw.map((r, i): AccessBoardEntry => {
@@ -352,6 +373,11 @@ async function toEntries(raw: RawShop[], now: Date): Promise<AccessBoardEntry[]>
       businessName: text(r.businessName) ?? "",
       contactName: text(r.contactName) ?? "",
       city: text(r.city),
+      badge: gatewayBadgeFor(badges, {
+        gatewayId: r.gatewayId == null ? null : String(fromEj(r.gatewayId)),
+        city: text(r.city),
+      }),
+      site: r.gatewayId == null ? null : (siteOf.get(String(fromEj(r.gatewayId))) ?? null),
       phone: phone && normaliseWhatsAppNumber(phone).length >= 10 ? phone : null,
       expiresAt: end && end.getTime() < NEVER_EXPIRES.getTime() ? end.toISOString() : null,
       ordersTotal: ejNumber(r.ordersTotal),

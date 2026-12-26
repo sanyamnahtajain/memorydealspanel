@@ -6,7 +6,7 @@ import { assertAdmin } from "@/server/dal/guard";
 import { assertPermission } from "@/server/auth/require-permission";
 import { PERMISSIONS } from "@/lib/permissions";
 import { writeAudit } from "@/server/security/audit";
-import { isCustomer, canSeePrices } from "@/server/types/viewer";
+import { isCustomer, canSeePrices, viewerSwitches } from "@/server/types/viewer";
 import { priceCartForCustomer } from "@/server/services/orders";
 import {
   createCoupon,
@@ -130,6 +130,10 @@ export async function previewCouponAction(code: string): Promise<
   if (!isCustomer(viewer) || !canSeePrices(viewer)) {
     return { ok: false, message: "Sign in with an approved account to use codes." };
   }
+  // Gateways with coupons switched off (e.g. Faridabad) have no codes at all.
+  if (!viewerSwitches(viewer).coupons) {
+    return { ok: false, message: COUPON_FAIL_COPY.NOT_FOUND };
+  }
   const cart = await priceCartForCustomer(viewer.customerId);
   if (cart.orderableLines.length === 0) {
     return { ok: false, message: "Add items to your cart first." };
@@ -161,6 +165,7 @@ export async function suggestCouponsAction(): Promise<
 > {
   const viewer = await resolveViewer();
   if (!isCustomer(viewer) || !canSeePrices(viewer)) return { ok: false };
+  if (!viewerSwitches(viewer).coupons) return { ok: true, suggestions: [] };
   const cart = await priceCartForCustomer(viewer.customerId);
   if (cart.orderableLines.length === 0) return { ok: true, suggestions: [] };
   const suggestions = await suggestCoupons(

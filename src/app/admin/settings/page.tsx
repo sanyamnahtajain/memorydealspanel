@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
+  Globe,
   ArrowRight,
   BellRing,
   Building2,
@@ -18,7 +19,7 @@ import {
 
 import { APP_NAME } from "@/lib/constants";
 import { prisma } from "@/server/db";
-import { requireAdminPage } from "@/server/auth/require-admin-page";
+import { requireUnscopedAdminPage } from "@/server/auth/require-admin-page";
 import { AdminShell } from "@/components/shell/AdminShell";
 import { PageHeader } from "@/components/common";
 import { SignOutButton } from "@/components/admin/SignOutButton";
@@ -48,7 +49,7 @@ const dateFmt = new Intl.DateTimeFormat("en-IN", {
 });
 
 export default async function AdminSettingsPage() {
-  const viewer = await requireAdminPage();
+  const viewer = await requireUnscopedAdminPage();
 
   const [admin, storeSettings] = await Promise.all([
     prisma.admin.findUnique({
@@ -134,6 +135,21 @@ export default async function AdminSettingsPage() {
             className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline"
           >
             Manage the shop code
+            <ArrowRight className="size-4" aria-hidden />
+          </Link>
+        </SettingsSection>
+
+        {/* Sites — extra storefronts like Faridabad (src/lib/gateway). */}
+        <SettingsSection
+          icon={Globe}
+          title="Sites"
+          description="Extra storefronts like Faridabad, with their own address, shop codes, rates and team."
+        >
+          <Link
+            href="/admin/settings/sites"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-4 hover:underline"
+          >
+            Manage sites
             <ArrowRight className="size-4" aria-hidden />
           </Link>
         </SettingsSection>

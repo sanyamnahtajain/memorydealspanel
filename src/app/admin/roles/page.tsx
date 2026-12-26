@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 
 import { hasPermission, PERMISSIONS } from "@/lib/permissions";
 import { prisma } from "@/server/db";
-import { requireAdminPage } from "@/server/auth/require-admin-page";
+import { requireUnscopedAdminPage } from "@/server/auth/require-admin-page";
 import { listRoles } from "@/server/services/roles";
 import { AdminShell } from "@/components/shell/AdminShell";
 import { PageHeader } from "@/components/common";
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function AdminRolesPage() {
-  const viewer = await requireAdminPage();
+  const viewer = await requireUnscopedAdminPage();
 
   // Gate on the roles.manage permission. Resolve the admin's effective grants
   // from their assigned role; the Owner wildcard ("*") satisfies any check.

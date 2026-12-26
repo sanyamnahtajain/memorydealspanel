@@ -1,4 +1,6 @@
 import type { Prisma, ProductImage } from "@prisma/client";
+import type { GatewayPricing } from "@/lib/gateway/config";
+import { gatewayMrpPaise, gatewayUnitPaise, type PriceTarget } from "@/lib/gateway/pricing";
 import type { StockStatus } from "@/lib/schemas/shared";
 import {
   toPublicImages,
@@ -176,10 +178,16 @@ function deriveMarginPct(
  */
 export function toPricedVariant(
   row: PricedVariantSource,
-  opts: TaxMapOptions = { effective: null },
+  opts: TaxMapOptions & {
+    /** Gateway price rules; absent = normal rates (src/lib/gateway/pricing.ts). */
+    pricing?: GatewayPricing | null;
+    /** The product-level ids the rules match on (variant id is set here). */
+    target?: PriceTarget;
+  } = { effective: null },
 ): PricedVariant {
-  const price = row.price;
-  const mrp = row.mrp ?? null;
+  const target: PriceTarget = { ...(opts.target ?? { productId: "" }), variantId: row.id };
+  const price = gatewayUnitPaise(row.price, target, opts.pricing);
+  const mrp = gatewayMrpPaise(row.mrp, row.price, target, opts.pricing);
   return {
     ...toPublicVariant(row, opts),
     price,

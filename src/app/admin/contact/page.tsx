@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { BuildingIcon, MailIcon, MapPinIcon, PhoneIcon } from "lucide-react";
 
-import { requireAdminPage } from "@/server/auth/require-admin-page";
+import { requireUnscopedAdminPage } from "@/server/auth/require-admin-page";
 import { listContactMessages } from "@/server/services/contact-messages";
 import { relativeTime } from "@/lib/audit-format";
 import { AdminShell } from "@/components/shell/AdminShell";
@@ -37,7 +37,7 @@ export default async function AdminContactPage({
 }: {
   searchParams: Promise<{ page?: string }>;
 }) {
-  await requireAdminPage();
+  await requireUnscopedAdminPage();
   const sp = await searchParams;
 
   const { messages, total, newCount, page, pageCount, pageSize } =

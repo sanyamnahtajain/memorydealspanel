@@ -186,7 +186,7 @@ export async function listWishlist(
 
   return items.map((item) => ({
     product: priced
-      ? toPricedProduct(item.product as Parameters<typeof toPricedProduct>[0])
+      ? toPricedProduct(item.product as Parameters<typeof toPricedProduct>[0], { effective: null, pricing: viewer.pricing ?? null })
       : toPublicProduct(item.product),
     savedAt: item.createdAt,
     note: item.note ?? null,

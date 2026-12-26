@@ -1,4 +1,5 @@
 import { Suspense, cache } from "react";
+import { isScoped } from "@/server/auth/gateway-scope";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import {
@@ -87,6 +88,11 @@ export default async function AdminDashboardPage({
   const viewer = await resolveViewer();
   if (!isAdmin(viewer)) {
     redirect("/admin/login");
+  }
+  // The dashboard shows store-wide sales and every shop. A team member limited
+  // to one area (e.g. Faridabad) works from their scoped Shop access list.
+  if (isScoped(viewer)) {
+    redirect("/admin/access");
   }
 
   const range = parseDashboardRange((await searchParams).range);

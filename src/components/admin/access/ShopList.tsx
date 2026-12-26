@@ -1,5 +1,6 @@
 "use client";
 
+import { GatewayBadge } from "@/components/admin/gateway/GatewayBadge";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -206,6 +207,7 @@ function Row({
           >
             {entry.businessName}
           </button>
+          <GatewayBadge label={entry.badge} />
           {doneToday ? (
             <span className="inline-flex h-6 items-center gap-1 rounded-full bg-success/10 px-2 text-[11px] font-semibold text-success">
               <Check aria-hidden className="size-3.5" />

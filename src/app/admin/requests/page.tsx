@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { customerScopeWhere, gatewayPickFor } from "@/server/auth/gateway-scope";
+import { listGatewaysCached } from "@/server/services/gateways";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
@@ -79,7 +81,16 @@ export default async function AdminRequestsPage({
   const decidedStatus: "all" | "approved" | "rejected" =
     dsParam === "approved" ? "approved" : dsParam === "rejected" ? "rejected" : "all";
 
-  const customerWhere: Prisma.CustomerWhereInput | undefined = query
+  // Gateway scope: Vivek and Bittu see only Faridabad requests; admins who see
+  // everything can narrow with the Main / Faridabad switch (?gw=).
+  const rawGw = params.gw;
+  const { pick: gwPick } = gatewayPickFor(
+    viewer,
+    await listGatewaysCached(),
+    Array.isArray(rawGw) ? rawGw[0] : rawGw,
+  );
+  const scopeWhere = customerScopeWhere(viewer, gwPick);
+  const searchWhere: Prisma.CustomerWhereInput = query
     ? {
         OR: [
           { businessName: { contains: query, mode: "insensitive" } },
@@ -89,7 +100,9 @@ export default async function AdminRequestsPage({
           { gstNumber: { contains: query, mode: "insensitive" } },
         ],
       }
-    : undefined;
+    : {};
+  const customerWhere: Prisma.CustomerWhereInput | undefined =
+    Object.keys(scopeWhere).length || query ? { ...scopeWhere, ...searchWhere } : undefined;
 
   const withSearch = (
     where: Prisma.AccessRequestWhereInput,
@@ -342,7 +355,9 @@ export default async function AdminRequestsPage({
   // The sidebar badge + header describe the REAL backlog, so during an active
   // search (which narrows `pending`) fetch the true pending count separately.
   const pendingCount = query
-    ? await prisma.accessRequest.count({ where: { status: "PENDING" } })
+    ? await prisma.accessRequest.count({
+        where: Object.keys(scopeWhere).length ? { status: "PENDING", customer: scopeWhere } : { status: "PENDING" },
+      })
     : pending.length;
 
   return (

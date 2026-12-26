@@ -1,5 +1,8 @@
 import { randomBytes } from "node:crypto";
 
+import { MAIN_SWITCHES, type GatewayPricing, type GatewaySwitches } from "@/lib/gateway/config";
+import { gatewayContextForCustomer } from "@/server/services/gateways";
+import { gatewayUnitPaise } from "@/lib/gateway/pricing";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/server/db";
 import { assertPaise, formatPaise } from "@/lib/money";
@@ -249,6 +252,13 @@ export interface PricedCart {
    * A cart with no matching groups is one General bucket, zero discount.
    */
   billing: BucketedCart;
+  /**
+   * The shop's gateway (null = main site) and its feature switches, read ONCE
+   * with the prices so placement applies delivery / coupons / groups from the
+   * same snapshot the lines were priced under.
+   */
+  gatewayId: string | null;
+  switches: GatewaySwitches;
 }
 
 /**
@@ -458,6 +468,9 @@ export function priceLine(
   modelById: Map<string, { name: string; status: string }> = new Map(),
   storedNote: unknown = null,
   storedAttachments: unknown = null,
+  // The shop's gateway price rules (src/lib/gateway/pricing.ts); null = normal
+  // rates. The SAME rules cart.ts resolveUnit applies, so cart and order agree.
+  pricing: GatewayPricing | null = null,
 ): PricedCartLine | null {
   // Product vanished entirely (hard-deleted) — drop the line silently; it can
   // no longer be represented. (Soft-delete is handled below as "unavailable".)
@@ -519,6 +532,18 @@ export function priceLine(
     // A variant product with no variant pinned is not orderable as-is.
     variantMissing = true;
   }
+
+  // Gateway rate (e.g. Faridabad +5% on four brands) on the resolved unit.
+  unitPricePaise = gatewayUnitPaise(
+    unitPricePaise,
+    {
+      productId: product.id,
+      variantId: resolvedVariant?.id ?? null,
+      brandId: product.brandId ?? null,
+      categoryId: product.categoryId ?? null,
+    },
+    pricing,
+  );
 
   const { quantity, issues } = clampQuantity(requestedQuantity, moq, packMultiple, maxQty);
 
@@ -701,12 +726,15 @@ export async function priceCartForCustomer(customerId: string): Promise<PricedCa
       lineCount: 0,
       taxPreview: null,
       billing: await bucketizeCartLines([]),
+      gatewayId: null,
+      switches: MAIN_SWITCHES,
     };
   }
 
-  const [ctx, placeOfSupply] = await Promise.all([
+  const [ctx, placeOfSupply, gw] = await Promise.all([
     loadTaxContext(),
     resolvePlaceOfSupply(customerId),
+    gatewayContextForCustomer(customerId),
   ]);
 
   const productIds = [...new Set(cartItems.map((c) => c.productId))];
@@ -749,6 +777,7 @@ export async function priceCartForCustomer(customerId: string): Promise<PricedCa
       modelById,
       item.note,
       item.attachments,
+      gw.pricing,
     );
     if (line) lines.push(line);
   }
@@ -766,6 +795,7 @@ export async function priceCartForCustomer(customerId: string): Promise<PricedCa
       categoryId: l.categoryId,
       lineTotalPaise: l.lineTotalPaise,
     })),
+    { enabled: gw.switches.billingGroups },
   );
 
   // GST preview over the orderable lines (null when the kill-switch is off),
@@ -797,6 +827,8 @@ export async function priceCartForCustomer(customerId: string): Promise<PricedCa
     lineCount: orderableLines.length,
     taxPreview,
     billing,
+    gatewayId: gw.gateway?.id ?? null,
+    switches: gw.switches,
   };
 }
 
@@ -1332,6 +1364,16 @@ async function placeOrderLocked(
   let couponCode: string | null = null;
   let prospectiveDiscountPaise = 0;
   const couponLines = couponLinesFor(cart.orderableLines, billing);
+  // A gateway with coupons switched off has no codes: a code sent anyway (stale
+  // tab, crafted request) is refused, never silently applied.
+  if (input.couponCode && !cart.switches.coupons) {
+    return {
+      ok: false,
+      error: "coupon",
+      message: COUPON_FAIL_COPY.NOT_FOUND,
+      excluded: cart.blockedLines,
+    };
+  }
   if (input.couponCode) {
     const quote = await previewCoupon(input.couponCode, couponLines);
     if (!quote.ok) {
@@ -1400,8 +1442,12 @@ async function placeOrderLocked(
   //
   // Frozen onto the order below, so history keeps the terms AND the amount it
   // was placed under even after the admin reprices a band.
+  // A gateway with delivery switched off (e.g. Faridabad) charges and
+  // discloses nothing.
   const { disclosure: deliveryDisclosure, chargePaise: deliveryChargePaise } =
-    await getDeliveryTerms(gatedSubtotalPaise);
+    cart.switches.deliveryCharge
+      ? await getDeliveryTerms(gatedSubtotalPaise)
+      : { disclosure: null, chargePaise: 0 };
 
   // GST snapshot — FROZEN at placement. Re-resolve the context + the customer's
   // place of supply and compute the whole-order breakup with the same core
@@ -1513,7 +1559,7 @@ async function placeOrderLocked(
   }
 
   // (7) Notify admins — fire-and-forget; must never fail the placement.
-  void notifyAdminsOfOrder(order.orderNumber, cart.itemCount, cart.subtotalPaise).catch((err) => {
+  void notifyAdminsOfOrder(order.orderNumber, cart.itemCount, cart.subtotalPaise, cart.gatewayId).catch((err) => {
     console.error("[orders] admin notification failed:", err);
   });
 
@@ -1659,6 +1705,8 @@ function placeOrderTransaction(
           ? { deliveryDisclosure: deliveryDisclosure as unknown as Prisma.InputJsonValue }
           : {}),
         ...(deliveryChargePaise > 0 ? { deliveryChargePaise } : {}),
+        // Gateway the lines were priced under (omitted for main-site orders).
+        ...(cart.gatewayId ? { gatewayId: cart.gatewayId } : {}),
         // Pre-GST orders have no tax grand total; with ANY discount the
         // effective total is no longer the subtotal, so freeze it here.
         ...(tax === null && totalDiscountPaise > 0
@@ -1703,6 +1751,7 @@ async function notifyAdminsOfOrder(
   orderNumber: string,
   itemCount: number,
   subtotalPaise: number,
+  gatewayId: string | null = null,
 ): Promise<void> {
   // The Notification row IS the admin live feed (see src/lib/admin-events.ts):
   // the SSE stream tails this collection and AdminLiveEvents renders
@@ -1711,7 +1760,7 @@ async function notifyAdminsOfOrder(
   await prisma.notification.create({
     data: {
       type: "order.placed",
-      payload: { orderNumber, itemCount, subtotalPaise } as Prisma.InputJsonValue,
+      payload: { orderNumber, itemCount, subtotalPaise, ...(gatewayId ? { gatewayId } : {}) } as Prisma.InputJsonValue,
     },
   });
   // The loud one: `admin.order.placed` is a locked-on topic with the LONG ring
@@ -1720,7 +1769,7 @@ async function notifyAdminsOfOrder(
     title: "New order request",
     body: `Order ${orderNumber} — ${itemCount} item${itemCount === 1 ? "" : "s"} · ${formatPaise(subtotalPaise)}`,
     url: "/admin/orders",
-  });
+  }, { shop: { gatewayId } });
 }
 
 // ---------------------------------------------------------------------------

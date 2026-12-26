@@ -249,11 +249,16 @@ export function previewValues(facts: StoreFacts): MessageValues {
   return { ...examples, ...factValues(facts) };
 }
 
-type MessageShop = Pick<AccessBoardEntry, "businessName" | "contactName" | "cart" | "expiresAt" | "ordersTotal">;
+type MessageShop = Pick<AccessBoardEntry, "businessName" | "contactName" | "cart" | "expiresAt" | "ordersTotal"> & {
+  /** The shop's own site address when it is not the main site (e.g. Faridabad). */
+  site?: string | null;
+};
 
 function shopMessage(kit: MessageKit, use: MessageUse, e: MessageShop): string {
   return fillTemplate(kit.texts[use], {
     ...factValues(kit.facts),
+    // A gateway shop's reminder links to its own site, not the main one.
+    ...(e.site ? { website: e.site } : {}),
     name: e.contactName.trim(),
     shop: e.businessName.trim(),
     "last-day": e.expiresAt ? shortIstDate(new Date(e.expiresAt)) : null,

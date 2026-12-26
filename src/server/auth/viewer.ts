@@ -3,6 +3,7 @@ import { prisma } from "@/server/db";
 import type { ViewerContext } from "@/server/types/viewer";
 import { ANON_VIEWER } from "@/server/types/viewer";
 import { getSession } from "./session";
+import { loadGatewayForCustomer, pricingOf, switchesOf } from "@/server/services/gateways";
 
 /**
  * resolveViewer — THE single source of truth for who is making a request
@@ -51,6 +52,7 @@ export async function resolveViewer(): Promise<ViewerContext> {
         name: true,
         isActive: true,
         roleId: true,
+        gatewayIds: true,
         role: { select: { permissions: true } },
       },
     });
@@ -65,13 +67,14 @@ export async function resolveViewer(): Promise<ViewerContext> {
       name: admin.name,
       roleId: admin.roleId ?? null,
       permissions: admin.role?.permissions ?? [],
+      gatewayIds: admin.gatewayIds ?? [],
     };
   }
 
   if (session.customerId) {
     const customer = await prisma.customer.findUnique({
       where: { id: session.customerId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, gatewayId: true },
     });
     if (!customer) {
       return ANON_VIEWER;
@@ -79,11 +82,15 @@ export async function resolveViewer(): Promise<ViewerContext> {
     const priceAccess =
       customer.status === "APPROVED" &&
       (await computePriceAccess(customer.id));
+    const gateway = customer.gatewayId ? await loadGatewayForCustomer(customer.gatewayId) : null;
     return {
       kind: "customer",
       customerId: customer.id,
       status: customer.status,
       priceAccess,
+      gatewayId: customer.gatewayId ?? null,
+      pricing: pricingOf(gateway),
+      switches: switchesOf(gateway),
     };
   }
 
