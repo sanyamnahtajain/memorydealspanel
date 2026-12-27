@@ -25,6 +25,7 @@ import {
   type OrderTracking,
   type OrderTrackingWrite,
 } from "@/lib/tracking";
+import { parseStoredShipping, type ShippingDetails } from "@/lib/shipping";
 
 /**
  * Order service layer — reads and status management over the `Order`
@@ -301,6 +302,8 @@ export interface OrderDetail extends OrderListItem {
    * order the parcel hasn't shipped on (and every legacy order).
    */
   tracking: OrderTracking | null;
+  /** Courier details the shop gave at checkout (null when the step was off). */
+  shipping: ShippingDetails | null;
 }
 
 /** The full set of Order GST columns needed to rebuild the frozen snapshot. */
@@ -503,6 +506,7 @@ export async function getOrder(id: string): Promise<OrderDetail | null> {
       deliveryChargePaise: true,
       accessExtension: true,
       tracking: true,
+      shippingDetails: true,
     },
   });
   if (!row) return null;
@@ -521,6 +525,7 @@ export async function getOrder(id: string): Promise<OrderDetail | null> {
     deliveryChargePaise: frozenDeliveryChargePaise(row.deliveryChargePaise),
     accessExtension: parseOrderAccessExtension(row.accessExtension),
     tracking: parseStoredTracking(row.tracking),
+    shipping: parseStoredShipping(row.shippingDetails),
   };
 }
 
@@ -827,6 +832,7 @@ export async function getCustomerOrderByNumber(
       deliveryChargePaise: true,
       accessExtension: true,
       tracking: true,
+      shippingDetails: true,
     },
   });
   if (!row) return null;
@@ -851,5 +857,6 @@ export async function getCustomerOrderByNumber(
     deliveryChargePaise: frozenDeliveryChargePaise(row.deliveryChargePaise),
     accessExtension: parseOrderAccessExtension(row.accessExtension),
     tracking: parseStoredTracking(row.tracking),
+    shipping: parseStoredShipping(row.shippingDetails),
   };
 }

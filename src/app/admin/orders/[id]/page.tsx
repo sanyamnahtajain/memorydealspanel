@@ -14,6 +14,7 @@ import { AdminShell } from "@/components/shell/AdminShell";
 import { PageHeader } from "@/components/common";
 import { OrderDetailPanel } from "@/components/admin/orders/OrderDetailPanel";
 import { OrderPdfDownloadButton } from "@/components/admin/orders/OrderPdfDownloadButton";
+import { OrderShippingCard } from "@/components/admin/orders/OrderShippingCard";
 import type { OrderDetailDTO } from "@/server/actions/admin-orders";
 import { orderRevisionsForAdmin } from "@/server/actions/admin-orders";
 import { canAdminEditOrder } from "@/lib/order-edits";
@@ -165,6 +166,7 @@ export default async function AdminOrderDetailPage({
           backLabel="Orders"
           actions={<OrderPdfDownloadButton orderId={order.id} />}
         />
+        {detail.shipping ? <OrderShippingCard orderId={order.id} shipping={detail.shipping} /> : null}
         <OrderDetailPanel order={order} revisions={revisions} kit={await getMessageKit()} />
       </div>
     </AdminShell>

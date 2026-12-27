@@ -31,6 +31,9 @@ const placeOrderSchema = z.object({
   note: z.string().max(MAX_CART_NOTE_LENGTH).optional(),
   idempotencyKey: z.string().min(1).max(100).optional(),
   couponCode: z.string().trim().min(1).max(24).optional(),
+  // Courier details — shape-checked loosely here; the order service validates
+  // them against the CURRENT courier list (src/lib/shipping.ts).
+  shipping: z.record(z.string(), z.string().max(500)).optional(),
 });
 
 /** The typed failure reasons a placement can return. */
@@ -40,7 +43,8 @@ export type PlaceOrderErrorCode =
   | "rate-limit"
   | "too-large"
   | "below-minimum"
-  | "coupon";
+  | "coupon"
+  | "shipping";
 
 /** Client-facing result: the order number on success, or a typed failure. */
 export type PlaceOrderActionResult =
@@ -60,7 +64,12 @@ export type PlaceOrderActionResult =
  * or customers who have lost price access, are refused.
  */
 export async function placeOrderAction(
-  input: { note?: string; idempotencyKey?: string; couponCode?: string } = {},
+  input: {
+    note?: string;
+    idempotencyKey?: string;
+    couponCode?: string;
+    shipping?: Record<string, string>;
+  } = {},
 ): Promise<PlaceOrderActionResult> {
   const viewer = await resolveViewer();
   if (!isCustomer(viewer)) {

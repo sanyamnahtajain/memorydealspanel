@@ -19,9 +19,11 @@ import {
   updateSlabyBranding,
   updateDeliveryRules,
   updateSeasonal,
+  updateShippingSettings,
 } from "@/server/services/store-settings";
 import { slabyBrandingSchema } from "@/lib/slaby/branding";
 import { deliveryRulesSchema } from "@/lib/delivery";
+import { shippingSettingsSchema } from "@/lib/shipping";
 
 /**
  * Store-settings server actions (order-flow configuration).
@@ -378,6 +380,46 @@ export async function saveSeasonalAction(input: unknown): Promise<StoreSettingsR
       return { ok: false, error: "You don't have permission to manage store settings." };
     }
     console.error("[actions/store-settings] seasonal save failed:", error);
+    return { ok: false, error: "Something went wrong. Please try again." };
+  }
+}
+
+/**
+ * Save the courier-details settings (Settings › Courier details). Owner-level:
+ * a team member limited to one site can never change it.
+ */
+export async function saveShippingSettingsAction(input: unknown): Promise<StoreSettingsResult> {
+  try {
+    const viewer = await resolveViewer();
+    assertAdmin(viewer);
+    await assertPermission(viewer, PERMISSIONS.SETTINGS_MANAGE);
+    if (viewer.gatewayIds && viewer.gatewayIds.length > 0) {
+      return { ok: false, error: "You don't have permission to manage store settings." };
+    }
+
+    const parsed = shippingSettingsSchema.safeParse(input);
+    if (!parsed.success) {
+      return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
+    }
+
+    const settings = await updateShippingSettings(parsed.data);
+    resetSwrCache("shipping-settings");
+    await writeAudit({
+      actorType: "admin",
+      actorId: viewer.adminId,
+      action: "store_settings.shipping",
+      entity: "StoreSettings",
+      entityId: settings.id,
+      diff: parsed.data,
+    });
+    revalidatePath("/account/cart");
+    revalidatePath("/admin/settings");
+    return { ok: true };
+  } catch (error) {
+    if (isForbiddenError(error)) {
+      return { ok: false, error: "You don't have permission to manage store settings." };
+    }
+    console.error("[actions/store-settings] shipping save failed:", error);
     return { ok: false, error: "Something went wrong. Please try again." };
   }
 }

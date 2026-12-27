@@ -9,7 +9,9 @@ import { DELIVERY_RULES_OFF } from "@/lib/delivery";
 import { getCart, cartCountForViewer } from "@/server/services/cart";
 import { listActiveBillingGroupConfigs } from "@/server/services/billing-groups";
 import type { GroupRules } from "@/components/storefront/billing/bucket-math";
-import { getDeliveryRules, getCartNotice, getDeliveryTerms, getMinOrderValuePaise } from "@/server/services/store-settings";
+import { getDeliveryRules, getCartNotice, getDeliveryTerms, getMinOrderValuePaise, getShippingSettings } from "@/server/services/store-settings";
+import { parseStoredShipping, prefillShipping } from "@/lib/shipping";
+import type { DeliveryStep } from "@/components/storefront/cart/DeliveryDetailsSheet";
 import { APP_NAME } from "@/lib/constants";
 import { StorefrontShell } from "@/components/shell/StorefrontShell";
 import { PageHeader } from "@/components/common/PageHeader";
@@ -68,6 +70,27 @@ export default async function CartPage() {
     : { disclosure: null, chargePaise: 0 };
   // Owner's billing notice (Settings → Ordering); null hides it.
   const cartNotice = await getCartNotice();
+
+  // Courier details step (src/lib/shipping.ts): only for a shop that can order,
+  // when the store has it on and the shop's site asks for it. Prefilled from
+  // the shop's last order, or its sign-up details the first time.
+  let deliveryStep: DeliveryStep | null = null;
+  if (canOrder && switches.courierDetails) {
+    const shipping = await getShippingSettings();
+    if (shipping.enabled) {
+      const shop = await prisma.customer.findUnique({
+        where: { id: viewer.customerId },
+        select: { businessName: true, contactName: true, phone: true, city: true, shippingDetails: true },
+      });
+      if (shop) {
+        deliveryStep = {
+          couriers: shipping.couriers,
+          chargeNote: shipping.chargeNote,
+          initial: prefillShipping(parseStoredShipping(shop.shippingDetails), shop, shipping.couriers),
+        };
+      }
+    }
+  }
 
   // Billing-group tiers (ids + tiers ONLY — no matcher/brand data) so the
   // client can re-run each bucket's tier math across optimistic quantity
@@ -172,6 +195,7 @@ export default async function CartPage() {
                 cartNotice={cartNotice}
                 deliveryChargePaise={delivery.chargePaise}
                 deliveryRules={deliveryRules}
+                deliveryStep={deliveryStep}
               />
             </FadeUp>
           )}

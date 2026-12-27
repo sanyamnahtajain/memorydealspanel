@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { resolveViewer } from "@/server/auth/viewer";
 import { canSeePrices, isCustomer } from "@/server/types/viewer";
 import { getCustomerOrderByNumber } from "@/server/services/admin-orders";
+import { courierLabel, shippingAddressLines } from "@/lib/shipping";
 import { listOrderRevisions, toOrderRevisionDTO } from "@/server/services/order-edits";
 import { cartCountForViewer } from "@/server/services/cart";
 import { APP_NAME } from "@/lib/constants";
@@ -160,6 +161,27 @@ export default async function OrderDetailPage({
           <FadeUp delay={0.05}>
             <OrderDetailView detail={detail} />
           </FadeUp>
+          {order.shipping ? (
+            <FadeUp delay={0.08}>
+              <section className="mt-4 rounded-xl border bg-card p-4 text-sm" aria-labelledby="order-ship-title">
+                <h2 id="order-ship-title" className="font-semibold">
+                  Delivery to
+                </h2>
+                <p className="mt-1 font-medium">{order.shipping.shopName}</p>
+                <p className="text-muted-foreground">{order.shipping.customerName}</p>
+                {shippingAddressLines(order.shipping).map((l) => (
+                  <p key={l} className="break-words">
+                    {l}
+                  </p>
+                ))}
+                <p className="mt-1 text-muted-foreground">
+                  Mobile {order.shipping.mobile}
+                  {order.shipping.altMobile ? `, ${order.shipping.altMobile}` : ""} · Courier{" "}
+                  {courierLabel(order.shipping)}
+                </p>
+              </section>
+            </FadeUp>
+          ) : null}
         </div>
       </div>
     </StorefrontShell>

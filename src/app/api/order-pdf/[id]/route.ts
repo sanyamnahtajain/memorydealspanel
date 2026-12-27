@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { resolveViewer } from "@/server/auth/viewer";
 import { isAdmin } from "@/server/types/viewer";
+import { orderInScope } from "@/server/auth/gateway-scope";
+import { objectIdSchema } from "@/lib/schemas/shared";
 import { buildOrderPdf } from "@/server/services/order-pdf";
 import { parseOrderPdfSize } from "@/lib/order-pdf-size";
 
@@ -31,6 +33,11 @@ export async function GET(
   }
 
   const { id } = await params;
+  // A team member limited to one site (e.g. Faridabad) only gets that site's
+  // orders — same rule as the order page.
+  if (!objectIdSchema.safeParse(id).success || !(await orderInScope(viewer, id))) {
+    return NextResponse.json({ ok: false, error: "Order not found." }, { status: 404 });
+  }
   const size = parseOrderPdfSize(request.nextUrl.searchParams.get("size"));
   try {
     const result = await buildOrderPdf(id, size);

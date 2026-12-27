@@ -8,6 +8,7 @@ import {
   type SlabyBrandingInput,
 } from "@/lib/slaby/branding";
 import { parseSeasonal, type SeasonalSettings } from "@/lib/seasonal";
+import { parseShippingSettings, type ShippingSettings } from "@/lib/shipping";
 import {
   parseDeliveryRules,
   resolveDeliveryChargePaise,
@@ -267,6 +268,28 @@ export async function updateSeasonal(input: SeasonalSettings): Promise<{ id: str
     where: { key: SETTINGS_KEY },
     create: { key: SETTINGS_KEY, seasonal: { ...input } },
     update: { seasonal: { ...input } },
+    select: { id: true },
+  });
+}
+
+/**
+ * Courier details settings (src/lib/shipping.ts): whether checkout asks for the
+ * delivery address + courier, the courier list, the charge note and the slip's
+ * sender block. Absent/malformed → defaults (step off).
+ */
+export async function getShippingSettings(): Promise<ShippingSettings> {
+  const row = await prisma.storeSettings.findUnique({
+    where: { key: SETTINGS_KEY },
+    select: { shipping: true },
+  });
+  return parseShippingSettings(row?.shipping);
+}
+
+export async function updateShippingSettings(input: ShippingSettings): Promise<{ id: string }> {
+  return prisma.storeSettings.upsert({
+    where: { key: SETTINGS_KEY },
+    create: { key: SETTINGS_KEY, shipping: { ...input } },
+    update: { shipping: { ...input } },
     select: { id: true },
   });
 }

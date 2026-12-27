@@ -112,10 +112,15 @@ async function makeProduct(price: number, brandId: string | null): Promise<strin
 
 // The store's own delivery settings, put back after the suite.
 let savedDelivery: unknown = null;
+let savedShipping: unknown = null;
 
 beforeAll(async () => {
   await categoryId();
-  savedDelivery = (await prisma.storeSettings.findUnique({ where: { key: "default" }, select: { deliveryRules: true } }))?.deliveryRules ?? null;
+  const row = await prisma.storeSettings.findUnique({ where: { key: "default" }, select: { deliveryRules: true, shipping: true } });
+  savedDelivery = row?.deliveryRules ?? null;
+  savedShipping = row?.shipping ?? null;
+  // These cases are about prices and switches, not the courier-details step.
+  await prisma.storeSettings.updateMany({ where: { key: "default" }, data: { shipping: { enabled: false } } });
   await prisma.storeSettings.upsert({
     where: { key: "default" },
     create: {
@@ -133,7 +138,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await prisma.storeSettings.update({
     where: { key: "default" },
-    data: { deliveryRules: (savedDelivery ?? null) as never },
+    data: { deliveryRules: (savedDelivery ?? null) as never, shipping: (savedShipping ?? null) as never },
   });
 });
 

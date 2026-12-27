@@ -215,6 +215,9 @@ model Customer {
   gstStateCode           String?
   placeOfSupplyStateCode String?
   city         String?
+  // Last courier details this shop gave at checkout (src/lib/shipping.ts) —
+  // filled in again on the next order.
+  shippingDetails        Json?
   // Gateway (sub-store) this shop belongs to, fixed at sign-up by the site and
   // shop code it used (src/server/services/gateways.ts). Null = the main site.
   // Prices, delivery, discounts and offers follow THIS, not the host the shop
@@ -881,6 +884,9 @@ model Order {
   // Gateway the order was placed under (frozen; null = main site). Unit prices
   // in `items` already carry that gateway's price rules.
   gatewayId          String?   @db.ObjectId
+  // Courier details the shop gave for THIS order (src/lib/shipping.ts),
+  // frozen at placement. Absent on orders placed without the step.
+  shippingDetails    Json?
   // Set when placing this order AUTO-EXTENDED the customer's access (the
   // +30-days reward). Lets the admin see it and ROLL IT BACK on cancellation
   // (anti-abuse: junk orders to farm access). {days, previousExpiresAt,
@@ -960,6 +966,8 @@ model Gateway {
   billingGroups  Boolean @default(false)
   coupons        Boolean @default(false)
   priceOffers    Boolean @default(false)
+  // Ask courier details before an order (off: local shops get delivered).
+  courierDetails Boolean @default(false)
   // Default access days when approving one of its shops (team can still pick).
   defaultAccessDays Int  @default(30)
   customers   Customer[]
@@ -992,6 +1000,9 @@ model StoreSettings {
   // Seasonal look (winter snow, festive touches) — src/lib/seasonal.ts;
   // absent or malformed => "auto" (follows the calendar), never a crash.
   seasonal           Json?
+  // Courier details asked before an order is placed + the courier-slip
+  // sender block (src/lib/shipping.ts). Absent = off.
+  shipping           Json?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }

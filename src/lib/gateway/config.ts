@@ -111,6 +111,8 @@ export type GatewaySwitches = {
   billingGroups: boolean;
   coupons: boolean;
   priceOffers: boolean;
+  /** Ask courier details at checkout (when the store has the step on). */
+  courierDetails: boolean;
 };
 
 /** The main site: every feature on, no price rules. */
@@ -119,6 +121,7 @@ export const MAIN_SWITCHES: GatewaySwitches = {
   billingGroups: true,
   coupons: true,
   priceOffers: true,
+  courierDetails: true,
 };
 
 /** The bits of a gateway the admin badge needs (safe to send to the client). */

@@ -30,6 +30,7 @@ import { publicBaseOrEmpty } from "@/server/storage/r2";
 import {
   getDeliveryTerms,
   getMinOrderValuePaise,
+  getShippingSettings,
 } from "@/server/services/store-settings";
 import {
   frozenDeliveryChargePaise,
@@ -72,6 +73,7 @@ import {
   type ProfileTaxDefaults,
 } from "@/lib/tax-inherit";
 import { getSellerTaxProfile } from "@/server/services/tax-profile";
+import { shippingDetailsSchema, type ShippingDetails } from "@/lib/shipping";
 
 /**
  * Orders service — the anti-cheat heart of Cart & Orders (Phase 12).
@@ -1243,13 +1245,19 @@ export interface PlaceOrderInput {
   idempotencyKey?: string;
   /** Optional coupon code — validated + atomically redeemed server-side. */
   couponCode?: string;
+  /**
+   * Courier details from the checkout step (src/lib/shipping.ts). Required
+   * when the store has the step on AND the shop's site asks for it; ignored
+   * otherwise. Validated here, never trusted from the client.
+   */
+  shipping?: unknown;
 }
 
 export type PlaceOrderResult =
   | { ok: true; order: CustomerOrder; deduped: boolean; excluded: PricedCartLine[] }
   | {
       ok: false;
-      error: "empty" | "access" | "rate-limit" | "too-large" | "below-minimum" | "coupon";
+      error: "empty" | "access" | "rate-limit" | "too-large" | "below-minimum" | "coupon" | "shipping";
       message: string;
       excluded?: PricedCartLine[];
     };
@@ -1338,6 +1346,36 @@ async function placeOrderLocked(
       message: "None of the items in your cart can be ordered right now.",
       excluded: cart.blockedLines,
     };
+  }
+
+  // (3b) Courier details — asked on the last step when the store has it on
+  // and the shop's site wants it. Refused (not silently dropped) when missing
+  // or invalid, so a stale tab can never place an order without an address.
+  let shipping: ShippingDetails | null = null;
+  if (cart.switches.courierDetails) {
+    const settings = await getShippingSettings();
+    if (settings.enabled) {
+      const parsed = input.shipping
+        ? shippingDetailsSchema(settings.couriers).safeParse(input.shipping)
+        : null;
+      if (!parsed) {
+        return {
+          ok: false,
+          error: "shipping",
+          message: "Please fill in the delivery details.",
+          excluded: cart.blockedLines,
+        };
+      }
+      if (!parsed.success) {
+        return {
+          ok: false,
+          error: "shipping",
+          message: parsed.error.issues[0]?.message ?? "Please fill in the delivery details.",
+          excluded: cart.blockedLines,
+        };
+      }
+      shipping = parsed.data;
+    }
   }
 
   // (4) Max order-value ceiling.
@@ -1540,6 +1578,7 @@ async function placeOrderLocked(
       billingSnapshot,
       deliveryDisclosure,
       deliveryChargePaise,
+      shipping,
     );
   } catch (error) {
     if (isWriteConflict(error)) {
@@ -1651,6 +1690,7 @@ function placeOrderTransaction(
   billingSnapshot: OrderBillingSnapshot | null = null,
   deliveryDisclosure: DeliveryDisclosure | null = null,
   deliveryChargePaise = 0,
+  shipping: ShippingDetails | null = null,
 ): Promise<OrderRow> {
   const totalDiscountPaise = discountPaise + groupDiscountPaise;
   // The order-level GST columns. When `tax` is null (kill-switch off) they are
@@ -1707,6 +1747,8 @@ function placeOrderTransaction(
         ...(deliveryChargePaise > 0 ? { deliveryChargePaise } : {}),
         // Gateway the lines were priced under (omitted for main-site orders).
         ...(cart.gatewayId ? { gatewayId: cart.gatewayId } : {}),
+        // Courier details frozen for THIS parcel (omitted when the step is off).
+        ...(shipping ? { shippingDetails: shipping as unknown as Prisma.InputJsonValue } : {}),
         // Pre-GST orders have no tax grand total; with ANY discount the
         // effective total is no longer the subtotal, so freeze it here.
         ...(tax === null && totalDiscountPaise > 0
@@ -1716,6 +1758,13 @@ function placeOrderTransaction(
       },
     });
     await tx.cartItem.deleteMany({ where: { customerId } });
+    // Remember the details so the next order starts filled in.
+    if (shipping) {
+      await tx.customer.update({
+        where: { id: customerId },
+        data: { shippingDetails: shipping as unknown as Prisma.InputJsonValue },
+      });
+    }
     return created;
   });
 }

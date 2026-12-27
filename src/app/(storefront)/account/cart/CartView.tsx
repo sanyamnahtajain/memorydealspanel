@@ -56,6 +56,8 @@ import {
   removeCartItemAction,
 } from "@/server/actions/cart";
 import { placeOrderAction } from "@/server/actions/orders";
+import { DeliveryDetailsSheet, type DeliveryStep } from "@/components/storefront/cart/DeliveryDetailsSheet";
+import type { ShippingDetails } from "@/lib/shipping";
 import {
   previewCouponAction,
   suggestCouponsAction,
@@ -194,6 +196,12 @@ export interface CartViewProps {
   initialBilling?: BucketedCart | null;
   /** Each active group's tiers (ids + tiers only) so the live mirror can re-run them. */
   groupRules?: GroupRules[];
+  /**
+   * The courier-details step (src/lib/shipping.ts), or null when the store /
+   * the shop's site does not ask for it. When present, "Place order" opens the
+   * delivery form first and the order is placed from there.
+   */
+  deliveryStep?: DeliveryStep | null;
 }
 
 /**
@@ -218,6 +226,7 @@ export function CartView({
   initialTax,
   initialBilling = null,
   groupRules = [],
+  deliveryStep = null,
 }: CartViewProps) {
   const router = useRouter();
   const reduced = useReducedMotion();
@@ -513,13 +522,20 @@ export function CartView({
     toast.error(result.message);
   }, []);
 
-  const placeOrder = React.useCallback(async () => {
+  // Courier details step: "Place order" opens the form; the form places it.
+  const [deliveryOpen, setDeliveryOpen] = React.useState(false);
+  const [deliveryError, setDeliveryError] = React.useState<string | null>(null);
+
+  // Plain functions (no useCallback): the React compiler memoizes these.
+  async function submitOrder(shipping?: ShippingDetails) {
     if (!canPlace) return;
     setPlacing(true);
+    setDeliveryError(null);
     const result = await placeOrderAction({
       note: note.trim() || undefined,
       idempotencyKey: idempotencyKeyRef.current ?? undefined,
       couponCode: coupon?.code,
+      shipping: shipping ? { ...shipping } : undefined,
     });
     if (result.ok) {
       if (result.excludedCount > 0) {
@@ -533,6 +549,13 @@ export function CartView({
       return;
     }
     setPlacing(false);
+    if (!("needsLogin" in result && result.needsLogin) && result.error === "shipping") {
+      // Keep the form open with the server's reason (e.g. a courier that was
+      // just removed); everything typed stays.
+      setDeliveryError(result.message);
+      setDeliveryOpen(true);
+      return;
+    }
     if ("needsLogin" in result && result.needsLogin) {
       toast.info("Please sign in to place your order.");
       router.push("/account/login");
@@ -546,7 +569,17 @@ export function CartView({
     if (result.error === "empty" || result.error === "access") {
       router.refresh();
     }
-  }, [canPlace, note, coupon, router]);
+  }
+
+  function placeOrder() {
+    if (!canPlace) return;
+    if (deliveryStep) {
+      setDeliveryError(null);
+      setDeliveryOpen(true);
+      return;
+    }
+    void submitOrder();
+  }
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -705,6 +738,19 @@ export function CartView({
           </Button>
         </div>
       </div>
+      {deliveryStep ? (
+        <DeliveryDetailsSheet
+          open={deliveryOpen}
+          onOpenChange={(o) => {
+            if (!placing) setDeliveryOpen(o);
+          }}
+          step={deliveryStep}
+          placing={placing}
+          totalLabel={priced && payablePaise != null ? formatPaise(payablePaise) : null}
+          serverError={deliveryError}
+          onSubmit={(d) => void submitOrder(d)}
+        />
+      ) : null}
     </div>
   );
 }

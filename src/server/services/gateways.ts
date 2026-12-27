@@ -64,6 +64,7 @@ export function toGatewayRecord(row: Row): GatewayRecord {
       billingGroups: row.billingGroups,
       coupons: row.coupons,
       priceOffers: row.priceOffers,
+      courierDetails: row.courierDetails ?? false,
     },
     defaultAccessDays: row.defaultAccessDays,
   };
@@ -268,6 +269,7 @@ export async function saveGateway(
     billingGroups: form.billingGroups,
     coupons: form.coupons,
     priceOffers: form.priceOffers,
+    courierDetails: form.courierDetails,
     defaultAccessDays: form.defaultAccessDays,
   };
 

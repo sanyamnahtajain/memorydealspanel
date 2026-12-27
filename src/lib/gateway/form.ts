@@ -75,6 +75,7 @@ export const gatewayFormSchema = z
     billingGroups: z.boolean(),
     coupons: z.boolean(),
     priceOffers: z.boolean(),
+    courierDetails: z.boolean(),
     defaultAccessDays: z.number().int().min(1).max(365),
     /** Team members limited to this site (never an owner). */
     teamAdminIds: z.array(objectId).max(100),

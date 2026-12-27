@@ -31,7 +31,8 @@ import { getMaintenance } from "@/server/services/maintenance";
 import { StoreSettingsForm } from "@/components/admin/settings/StoreSettingsForm";
 import { DeliverySettingsForm } from "@/components/admin/settings/DeliverySettingsForm";
 import { parseDeliveryRules } from "@/lib/delivery";
-import { getSeasonal, getStoreSettings } from "@/server/services/store-settings";
+import { getSeasonal, getShippingSettings, getStoreSettings } from "@/server/services/store-settings";
+import { ShippingSettingsForm } from "@/components/admin/settings/ShippingSettingsForm";
 import { SeasonalForm } from "@/components/admin/settings/SeasonalForm";
 
 export const metadata: Metadata = {
@@ -58,7 +59,7 @@ export default async function AdminSettingsPage() {
     }),
     getStoreSettings(),
   ]);
-  const [maintenance, seasonal] = await Promise.all([getMaintenance(), getSeasonal()]);
+  const [maintenance, seasonal, shipping] = await Promise.all([getMaintenance(), getSeasonal(), getShippingSettings()]);
 
   return (
     <AdminShell title="Settings">
@@ -76,6 +77,15 @@ export default async function AdminSettingsPage() {
           description="Theme, layout density, default view, and motion — applied instantly and remembered on this device."
         >
           <PreferencesPanel />
+        </SettingsSection>
+
+        {/* Courier details at checkout + courier slip (lib/shipping). */}
+        <SettingsSection
+          icon={Truck}
+          title="Courier details"
+          description="Ask shops for the delivery address and courier before they place an order, and print a courier slip from each order."
+        >
+          <ShippingSettingsForm initial={shipping} />
         </SettingsSection>
 
         {/* Seasonal look — winter snow, festive touches (lib/seasonal). */}

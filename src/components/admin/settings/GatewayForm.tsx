@@ -38,6 +38,7 @@ export type GatewayFormInitial = {
   billingGroups: boolean;
   coupons: boolean;
   priceOffers: boolean;
+  courierDetails: boolean;
   defaultAccessDays: number;
   teamAdminIds: string[];
 };
@@ -176,6 +177,7 @@ export function GatewayForm({
       billingGroups: f.billingGroups,
       coupons: f.coupons,
       priceOffers: f.priceOffers,
+      courierDetails: f.courierDetails,
       defaultAccessDays: f.defaultAccessDays,
       teamAdminIds: f.teamAdminIds,
     };
@@ -455,6 +457,7 @@ export function GatewayForm({
         <SwitchRow label="Brand discounts (billing groups)" hint="The 4% / 6% brand rules." checked={f.billingGroups} onChange={(v) => set("billingGroups", v)} />
         <SwitchRow label="Coupons" hint="Coupon codes in the cart." checked={f.coupons} onChange={(v) => set("coupons", v)} />
         <SwitchRow label="Price offers" hint="Include its shops in offers like the Christmas offer." checked={f.priceOffers} onChange={(v) => set("priceOffers", v)} />
+        <SwitchRow label="Courier details" hint="Ask for the delivery address and courier before an order (when it is on in Settings)." checked={f.courierDetails} onChange={(v) => set("courierDetails", v)} />
       </Section>
 
       <Section

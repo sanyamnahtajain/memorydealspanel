@@ -31,6 +31,7 @@ const NEW_SITE: GatewayFormInitial = {
   billingGroups: false,
   coupons: false,
   priceOffers: false,
+  courierDetails: false,
   defaultAccessDays: 30,
   teamAdminIds: [],
 };
@@ -69,6 +70,7 @@ export default async function AdminSitePage({ params }: { params: Promise<{ id: 
         billingGroups: g.switches.billingGroups,
         coupons: g.switches.coupons,
         priceOffers: g.switches.priceOffers,
+        courierDetails: g.switches.courierDetails,
         defaultAccessDays: g.defaultAccessDays,
         teamAdminIds: data.teamAdminIds,
       }
