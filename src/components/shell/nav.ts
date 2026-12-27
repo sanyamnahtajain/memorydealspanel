@@ -25,6 +25,7 @@ import {
   Upload,
   Users,
   TicketPercent,
+  MessageSquareHeart,
   type LucideIcon,
 } from "lucide-react"
 
@@ -67,6 +68,7 @@ export const adminPrimaryNav: readonly NavItem[] = [
   { label: "Customers", href: "/admin/customers", icon: Users },
   { label: "Shop access", href: "/admin/access", icon: CalendarClock },
   { label: "Orders", href: "/admin/orders", icon: ShoppingCart },
+  { label: "Feedback", href: "/admin/feedback", icon: MessageSquareHeart },
 ] as const
 
 /**

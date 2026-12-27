@@ -837,6 +837,15 @@ model Order {
   // moment shown to admins). updatedAt can't serve this — it moves on any
   // later edit (tracking, notes), which would silently rewrite history.
   fulfilledAt   DateTime?
+  // Set ONCE when the order moves INTO DISPATCHED (cleared if it moves back
+  // before dispatch). The feedback list counts its days from here, else from
+  // fulfilledAt (src/lib/feedback.ts).
+  dispatchedAt  DateTime?
+  // Order feedback (src/lib/feedback.ts): when the team asked, and what the
+  // shop said ({askedAt, askedByName, channel, rating, note, answeredAt}).
+  // Absent = not asked yet.
+  feedbackAskedAt DateTime?
+  feedback        Json?
   items         Json
   subtotalPaise Int
   itemCount     Int
@@ -1000,6 +1009,8 @@ model StoreSettings {
   // Seasonal look (winter snow, festive touches) — src/lib/seasonal.ts;
   // absent or malformed => "auto" (follows the calendar), never a crash.
   seasonal           Json?
+  // Order feedback list settings (src/lib/feedback.ts). Absent = defaults.
+  feedback           Json?
   // Courier details asked before an order is placed + the courier-slip
   // sender block (src/lib/shipping.ts). Absent = off.
   shipping           Json?

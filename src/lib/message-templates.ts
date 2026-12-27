@@ -35,6 +35,7 @@ export const MESSAGE_VARIABLES = {
   "tracking-number": { label: "Tracking number", example: "1234567890" },
   "tracking-link": { label: "Tracking link", example: "https://example.com/track" },
   product: { label: "Product", example: "65W Fast Charger" },
+  "sent-date": { label: "Sent on", example: "22 Dec" },
   website: { label: "Website", example: CONTACT.website },
 } as const;
 
@@ -156,6 +157,18 @@ export const MESSAGE_USES = {
   ORDER_DISPATCHED: order("Order dispatched", "is dispatched and on the way."),
   ORDER_FULFILLED: order("Order complete", "is complete. Thank you for shopping with us."),
   ORDER_CANCELLED: order("Order cancelled", "was cancelled. Please call us if you have any question.", false),
+  ORDER_FEEDBACK: {
+    group: "Orders",
+    label: "Feedback after delivery",
+    when: "Feedback list, a few days after the order went out",
+    variables: ["name", "shop", "order-number", "sent-date", "website"],
+    text: [
+      "Namaste {name}, thank you for ordering from The Memory Deals.",
+      "Your order {order-number} was sent on {sent-date}. How were the products and the delivery?",
+      "Please rate us from 1 to 5 and share any feedback by replying here.",
+      SIGNATURE,
+    ].join("\n"),
+  },
   PRODUCT_UPDATE: {
     group: "Products",
     label: "Product update",
@@ -311,5 +324,23 @@ export function productMessage(
     name: p.contactName.trim() || p.businessName.trim(),
     shop: p.businessName.trim(),
     product: p.product,
+  });
+}
+
+/**
+ * Feedback list: one message per shop, naming its order(s) and the day they
+ * went out. Several orders read "MD-1, MD-2" with the latest send date.
+ */
+export function feedbackMessage(
+  kit: MessageKit,
+  f: { contactName: string; businessName: string; orderNumbers: string[]; sentAt: Date; site?: string | null },
+): string {
+  return fillTemplate(kit.texts.ORDER_FEEDBACK, {
+    ...factValues(kit.facts),
+    ...(f.site ? { website: f.site } : {}),
+    name: f.contactName.trim() || f.businessName.trim(),
+    shop: f.businessName.trim(),
+    "order-number": f.orderNumbers.join(", "),
+    "sent-date": shortIstDate(f.sentAt),
   });
 }

@@ -549,6 +549,9 @@ export {
  * status (for audit) + the customer id (for the notification), or `null` when
  * the order doesn't exist or the transition is illegal.
  */
+/** Statuses that come before the parcel leaves (moving back clears dispatchedAt). */
+const BEFORE_DISPATCH = new Set<OrderStatus>(["PLACED", "CONFIRMED", "PROCESSING"]);
+
 export async function setOrderStatus(
   id: string,
   next: OrderStatus,
@@ -558,7 +561,7 @@ export async function setOrderStatus(
 > {
   const current = await prisma.order.findUnique({
     where: { id },
-    select: { status: true, customerId: true, orderNumber: true },
+    select: { status: true, customerId: true, orderNumber: true, dispatchedAt: true },
   });
   if (!current) return { ok: false, reason: "not-found" };
   if (!canTransition(current.status, next)) {
@@ -578,6 +581,10 @@ export async function setOrderStatus(
       ...(current.status === "FULFILLED" && next !== "FULFILLED"
         ? { fulfilledAt: null }
         : {}),
+      // The day it went out (feedback counts from here). Stamped once on the
+      // way INTO DISPATCHED; cleared if staff move it back before dispatch.
+      ...(next === "DISPATCHED" && !current.dispatchedAt ? { dispatchedAt: new Date() } : {}),
+      ...(BEFORE_DISPATCH.has(next) && current.dispatchedAt ? { dispatchedAt: null } : {}),
     },
   });
   await refreshShopSummaries([current.customerId]);

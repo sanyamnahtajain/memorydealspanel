@@ -13,6 +13,7 @@ import {
   ShoppingCart,
   UserCheck,
   Users,
+  MessageSquareHeart,
 } from "lucide-react";
 
 import { prisma } from "@/server/db";
@@ -46,6 +47,7 @@ import {
   type StatItem,
 } from "@/components/admin/dashboard";
 import { getDashboardCharts } from "@/server/services/dashboard-metrics";
+import { countFeedbackDue, getFeedbackSettings } from "@/server/services/order-feedback";
 import { getDashboardInsights } from "@/server/services/dashboard-insights";
 
 export const metadata: Metadata = {
@@ -100,7 +102,7 @@ export default async function AdminDashboardPage({
   // Cheap, unstreamed: the counts that mean work today. They power the
   // Requests nav badge and the "needs attention" strip, so they are read
   // before anything streams.
-  const [pendingRequestCount, toConfirmCount, outOfStockCount, endingSoon, carts] =
+  const [pendingRequestCount, toConfirmCount, outOfStockCount, endingSoon, carts, feedbackDue, feedbackOn] =
     await Promise.all([
       prisma.accessRequest.count({ where: { status: "PENDING" } }),
       prisma.order.count({ where: { status: "PLACED" } }),
@@ -109,6 +111,8 @@ export default async function AdminDashboardPage({
       }),
       loadEndingSoon(),
       getCartsWaiting(),
+      countFeedbackDue(viewer),
+      getFeedbackSettings().then((f) => f.enabled),
     ]);
 
   const attention: AttentionItem[] = [
@@ -136,6 +140,20 @@ export default async function AdminDashboardPage({
       icon: <ShoppingCart aria-hidden />,
       urgent: false,
     },
+    // Feedback (owner asked for it in the "out of stock" spot): shops whose
+    // order went out a few days ago and haven't been asked how it went.
+    ...(feedbackOn
+      ? [
+          {
+            key: "feedback",
+            label: feedbackDue === 1 ? "shop to ask for feedback" : "shops to ask for feedback",
+            value: fmt(feedbackDue),
+            href: "/admin/feedback",
+            icon: <MessageSquareHeart aria-hidden />,
+            urgent: feedbackDue > 0,
+          },
+        ]
+      : []),
     {
       key: "stock",
       label: "out of stock",
