@@ -130,18 +130,26 @@ export async function renderCourierSlip(data: CourierSlipData, size: CourierSlip
   rule();
   y -= 18 * scale;
 
-  // TO
+  // TO — the same labelled lines the team writes on parcels by hand
+  // (owner's photo, 28 Dec): Shop name, Name, Address, Landmark, City,
+  // State, Pincode, Mobile no, Alt mobile no.
   const s = data.shipping;
   text("TO", left, 9 * scale, bold, grey);
   y -= 16 * scale;
-  lines(s.shopName, 15 * scale, bold, 1.2);
-  lines(s.customerName, 11 * scale, regular, 1.4);
-  lines(s.address, 11 * scale, regular, 1.3);
-  if (s.landmark) lines(`Landmark: ${s.landmark}`, 10 * scale, regular, 1.3);
-  lines(`${s.city}, ${s.state}`, 11 * scale, regular, 1.3);
-  y -= 5 * scale; // the PIN line is bigger — give it room above
-  lines(`PIN ${s.pin}`, 16 * scale, bold, 1.4);
-  lines(`Mobile: ${s.mobile}${s.altMobile ? `   Alt: ${s.altMobile}` : ""}`, 11 * scale, bold, 1.6);
+  const labelled = (label: string, value: string, sz: number, font: PDFFont = regular, gap = 1.35) => {
+    if (!value) return;
+    lines(`${label}: ${value}`, sz, font, gap);
+  };
+  labelled("Shop name", s.shopName, 13 * scale, bold, 1.3);
+  labelled("Name", s.customerName, 11 * scale);
+  labelled("Address", s.address, 11 * scale);
+  labelled("Landmark", s.landmark, 11 * scale);
+  labelled("City", s.city, 11 * scale);
+  labelled("State", s.state, 11 * scale);
+  y -= 3 * scale; // the PIN line is bigger — give it room above
+  labelled("Pincode", s.pin, 15 * scale, bold, 1.4);
+  labelled("Mobile no", s.mobile, 11 * scale, bold);
+  labelled("Alt mobile no", s.altMobile, 11 * scale, regular, 1.6);
 
   rule();
   y -= 18 * scale;
@@ -153,11 +161,11 @@ export async function renderCourierSlip(data: CourierSlipData, size: CourierSlip
   if (sender.senderName || sender.senderAddress || sender.senderPhone) {
     rule();
     y -= 16 * scale;
-    text("FROM", left, 9 * scale, bold, grey);
+    text("From", left, 10 * scale, bold, grey);
     y -= 13 * scale;
-    if (sender.senderName) lines(sender.senderName, 10 * scale, bold, 1.3);
+    if (sender.senderName) lines(sender.senderName.toUpperCase(), 12 * scale, bold, 1.3);
     if (sender.senderAddress) lines(sender.senderAddress, 9 * scale, regular, 1.3);
-    if (sender.senderPhone) lines(`Phone: ${sender.senderPhone}`, 9 * scale, regular, 1.3);
+    if (sender.senderPhone) lines(sender.senderPhone, 11 * scale, bold, 1.3);
   }
 
   // Box border (and a dashed cut line under it on A4).

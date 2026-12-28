@@ -129,10 +129,6 @@ export function ProductRowActions({
           }
         />
         <SheetContent side="bottom" className="rounded-t-2xl pb-safe">
-          <div
-            aria-hidden
-            className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-muted"
-          />
           <SheetHeader>
             <SheetTitle className="truncate">{productName}</SheetTitle>
           </SheetHeader>

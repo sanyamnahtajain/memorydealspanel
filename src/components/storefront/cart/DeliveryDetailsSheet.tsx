@@ -28,8 +28,10 @@ import {
 } from "@/components/ui/dialog";
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetDescription,
+  SheetFooter,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
@@ -73,26 +75,28 @@ export function DeliveryDetailsSheet({
   const isMobile = useIsMobile();
   const title = "Delivery details";
   const description = "Where should we send this order? Saved for your next order.";
-  const body = (
+  const form = (inSheet: boolean) => (
     <DeliveryForm
       step={step}
       placing={placing}
       totalLabel={totalLabel}
       serverError={serverError}
       onSubmit={onSubmit}
+      inSheet={inSheet}
     />
   );
 
   if (isMobile) {
+    // Phone: the title stays at the top, the fields scroll, and the
+    // "Place order" button stays pinned above the keyboard / home bar.
     return (
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent side="bottom" showCloseButton className="max-h-[92dvh] overflow-y-auto rounded-t-2xl pb-safe">
-          <div aria-hidden className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-muted" />
-          <SheetHeader className="pb-1">
+        <SheetContent side="bottom" showCloseButton>
+          <SheetHeader className="pb-2">
             <SheetTitle>{title}</SheetTitle>
             <SheetDescription>{description}</SheetDescription>
           </SheetHeader>
-          <div className="px-4 pb-4">{body}</div>
+          {form(true)}
         </SheetContent>
       </Sheet>
     );
@@ -105,7 +109,7 @@ export function DeliveryDetailsSheet({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        {body}
+        {form(false)}
       </DialogContent>
     </Dialog>
   );
@@ -117,12 +121,15 @@ function DeliveryForm({
   totalLabel,
   serverError,
   onSubmit,
+  inSheet,
 }: {
   step: DeliveryStep;
   placing: boolean;
   totalLabel: string | null;
   serverError: string | null;
   onSubmit: (details: ShippingDetails) => void;
+  /** Bottom sheet: fields in a scrolling body, the button in a pinned footer. */
+  inSheet: boolean;
 }) {
   const [d, setD] = React.useState<ShippingDetails>(step.initial);
   const [errors, setErrors] = React.useState<Errors>({});
@@ -180,7 +187,8 @@ function DeliveryForm({
   });
 
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-3">
+    <form onSubmit={submit} noValidate className={cn("flex flex-col", inSheet ? "min-h-0 flex-1" : "gap-3")}>
+      <Fields inSheet={inSheet}>
       <div className="grid gap-3 sm:grid-cols-2">
         {field("shopName", "Shop name", (
           <Input {...aria("shopName")} value={d.shopName} onChange={(e) => set("shopName", e.target.value)} autoComplete="organization" maxLength={120} />
@@ -294,11 +302,22 @@ function DeliveryForm({
           {serverError}
         </p>
       ) : null}
+      </Fields>
 
-      <Button type="submit" size="lg" disabled={placing} className="w-full">
-        {placing ? <Loader2Icon className="animate-spin" aria-hidden /> : null}
-        {placing ? "Placing order…" : totalLabel ? `Place order · ${totalLabel}` : "Place order"}
-      </Button>
+      <Submit inSheet={inSheet}>
+        <Button type="submit" size="lg" disabled={placing} className="w-full">
+          {placing ? <Loader2Icon className="animate-spin" aria-hidden /> : null}
+          {placing ? "Placing order…" : totalLabel ? `Place order · ${totalLabel}` : "Place order"}
+        </Button>
+      </Submit>
     </form>
   );
+}
+
+function Fields({ inSheet, children }: { inSheet: boolean; children: React.ReactNode }) {
+  return inSheet ? <SheetBody className="flex flex-col gap-3 pt-1">{children}</SheetBody> : <>{children}</>;
+}
+
+function Submit({ inSheet, children }: { inSheet: boolean; children: React.ReactNode }) {
+  return inSheet ? <SheetFooter className="pt-3">{children}</SheetFooter> : <div className="pt-1">{children}</div>;
 }

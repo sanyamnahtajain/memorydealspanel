@@ -77,7 +77,6 @@ export function SheetDemo() {
       <Sheet>
         <SheetTrigger render={<Button variant="outline" />}>Bottom sheet</SheetTrigger>
         <SheetContent side="bottom" className="rounded-t-2xl pb-safe">
-          <div aria-hidden className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-muted" />
           <SheetHeader className="text-center">
             <SheetTitle>Sort products</SheetTitle>
             <SheetDescription>Mobile-first bottom surface.</SheetDescription>

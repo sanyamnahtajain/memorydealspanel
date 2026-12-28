@@ -385,10 +385,6 @@ export function RenewAccessDialog({
           showCloseButton
           className="max-h-[92dvh] overflow-y-auto rounded-t-2xl pb-safe"
         >
-          <div
-            aria-hidden
-            className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-muted"
-          />
           <SheetHeader className="pb-1 text-center">
             <SheetTitle>{copy.title}</SheetTitle>
             <SheetDescription>{copy.body}</SheetDescription>

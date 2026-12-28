@@ -110,10 +110,6 @@ export function CategoryFormDialog({
           showCloseButton={false}
           className="max-h-[90dvh] overflow-y-auto rounded-t-2xl pb-[calc(1rem+env(safe-area-inset-bottom))]"
         >
-          <div
-            aria-hidden
-            className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-muted"
-          />
           {open ? (
             <CategoryFormBody key={openKey} layout="sheet" {...shared} />
           ) : null}

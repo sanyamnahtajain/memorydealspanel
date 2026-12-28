@@ -132,7 +132,6 @@ export function ConfirmSheet({
           showCloseButton={false}
           className="rounded-t-2xl pb-safe"
         >
-          <div aria-hidden className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-muted" />
           <SheetHeader className="pb-0 text-center">
             <SheetTitle>{title}</SheetTitle>
             {description ? <SheetDescription>{description}</SheetDescription> : null}
