@@ -36,7 +36,7 @@ import { SearchOverlay } from "@/components/storefront/SearchOverlay"
 import { PullToRefresh } from "@/components/pwa/PullToRefresh"
 import { hapticTap } from "@/lib/haptics"
 import { NotifyGate } from "@/components/notify/NotifyGate"
-import { searchCategoryChips } from "@/components/storefront/search/actions"
+import { searchCategoryChips, searchPopularTerms } from "@/components/storefront/search/actions"
 import type { CategoryChip } from "@/components/storefront/search/types"
 import {
   isNavItemActive,
@@ -163,6 +163,7 @@ export function StorefrontShell({
   // chips are fetched lazily on first open (they carry no pricing) and cached.
   const [searchOpen, setSearchOpen] = React.useState(false)
   const [searchCategories, setSearchCategories] = React.useState<CategoryChip[]>([])
+  const [searchPopular, setSearchPopular] = React.useState<string[]>([])
   const chipsLoaded = React.useRef(false)
 
   const openSearch = React.useCallback(() => {
@@ -174,6 +175,11 @@ export function StorefrontShell({
       .catch(() => {
         // Non-fatal: the overlay still works without chips. Allow a retry.
         chipsLoaded.current = false
+      })
+    searchPopularTerms()
+      .then(setSearchPopular)
+      .catch(() => {
+        // Non-fatal, like the category chips.
       })
   }, [])
 
@@ -508,6 +514,7 @@ export function StorefrontShell({
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
         categories={searchCategories}
+        popular={searchPopular}
       />
 
       {/* ——— Notification ask ———

@@ -9,6 +9,7 @@ vi.mock("next/navigation", () => ({
 // Server action module — never executed in a unit test.
 vi.mock("@/components/storefront/search/actions", () => ({
   searchCategoryChips: () => Promise.resolve([]),
+  searchPopularTerms: () => Promise.resolve([]),
 }));
 vi.mock("@/app/(storefront)/search/actions", () => ({
   searchSuggestions: () => Promise.resolve([]),

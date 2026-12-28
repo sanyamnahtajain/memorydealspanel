@@ -9,6 +9,7 @@ import {
 } from "@/lib/slaby/branding";
 import { parseSeasonal, type SeasonalSettings } from "@/lib/seasonal";
 import { parseShippingSettings, type ShippingSettings } from "@/lib/shipping";
+import { parsePopularSearches, type PopularSearches } from "@/lib/search-popular";
 import {
   parseDeliveryRules,
   resolveDeliveryChargePaise,
@@ -290,6 +291,21 @@ export async function updateShippingSettings(input: ShippingSettings): Promise<{
     where: { key: SETTINGS_KEY },
     create: { key: SETTINGS_KEY, shipping: { ...input } },
     update: { shipping: { ...input } },
+    select: { id: true },
+  });
+}
+
+/** Popular searches for the search box (src/lib/search-popular.ts). */
+export async function getPopularSearches(): Promise<PopularSearches> {
+  const row = await prisma.storeSettings.findUnique({ where: { key: SETTINGS_KEY }, select: { search: true } });
+  return parsePopularSearches(row?.search);
+}
+
+export async function updatePopularSearches(input: PopularSearches): Promise<{ id: string }> {
+  return prisma.storeSettings.upsert({
+    where: { key: SETTINGS_KEY },
+    create: { key: SETTINGS_KEY, search: { ...input } },
+    update: { search: { ...input } },
     select: { id: true },
   });
 }

@@ -11,6 +11,7 @@ import { listActiveBillingGroupConfigs } from "@/server/services/billing-groups"
 import type { GroupRules } from "@/components/storefront/billing/bucket-math";
 import { getDeliveryRules, getCartNotice, getDeliveryTerms, getMinOrderValuePaise, getShippingSettings } from "@/server/services/store-settings";
 import { parseStoredShipping, prefillShipping } from "@/lib/shipping";
+import { gatewayById } from "@/server/services/gateways";
 import type { DeliveryStep } from "@/components/storefront/cart/DeliveryDetailsSheet";
 import { APP_NAME } from "@/lib/constants";
 import { StorefrontShell } from "@/components/shell/StorefrontShell";
@@ -69,7 +70,10 @@ export default async function CartPage() {
     ? await getDeliveryTerms(cart.subtotalPaise ?? 0)
     : { disclosure: null, chargePaise: 0 };
   // Owner's billing notice (Settings → Ordering); null hides it.
-  const cartNotice = await getCartNotice();
+  const storeNotice = await getCartNotice();
+  // A site's own notice (e.g. Faridabad: prices without GST) comes first.
+  const siteNotice = viewer.gatewayId ? ((await gatewayById(viewer.gatewayId))?.notice ?? null) : null;
+  const cartNotice = [siteNotice, storeNotice].filter(Boolean).join("\n\n") || null;
 
   // Courier details step (src/lib/shipping.ts): only for a shop that can order,
   // when the store has it on and the shop's site asks for it. Prefilled from

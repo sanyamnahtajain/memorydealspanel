@@ -25,6 +25,8 @@ interface CategoryChip {
 interface SearchLauncherProps {
   query: string;
   categories: CategoryChip[];
+  /** Popular searches the team picked (admin › Settings › Search). */
+  popular?: string[];
   /** Open the overlay immediately on mount (e.g. empty /search landing). */
   autoOpen?: boolean;
   className?: string;
@@ -33,6 +35,7 @@ interface SearchLauncherProps {
 export function SearchLauncher({
   query,
   categories,
+  popular = [],
   autoOpen = false,
   className,
 }: SearchLauncherProps) {
@@ -74,6 +77,7 @@ export function SearchLauncher({
         onClose={() => setOpen(false)}
         initialQuery={query}
         categories={categories}
+        popular={popular}
       />
     </>
   );

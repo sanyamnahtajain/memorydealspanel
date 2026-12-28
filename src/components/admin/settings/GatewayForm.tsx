@@ -30,6 +30,7 @@ export type GatewayFormInitial = {
   host: string;
   isActive: boolean;
   badgeLabel: string;
+  notice: string;
   localCities: string[];
   entryCodes: { id: string; code: string; adminId: string | null; label: string | null }[];
   rules: { id: string; scope: PriceRuleScope; targetId: string | null; sku: string | null; targetLabel: string | null; kind: "pct" | "fixed"; value: number }[];
@@ -162,6 +163,7 @@ export function GatewayForm({
       host: f.host,
       isActive: f.isActive,
       badgeLabel: f.badgeLabel,
+      notice: f.notice,
       localCities: splitCities(citiesText),
       entryCodes: f.entryCodes,
       priceRules: f.rules.map((r) => ({
@@ -234,6 +236,19 @@ export function GatewayForm({
               value={f.defaultAccessDays}
               onChange={(e) => set("defaultAccessDays", Number(e.target.value) || 30)}
             />
+          </div>
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="gw-notice">Notice for this site&apos;s shops (optional)</Label>
+            <textarea
+              id="gw-notice"
+              value={f.notice}
+              onChange={(e) => set("notice", e.target.value)}
+              rows={3}
+              maxLength={1000}
+              placeholder="e.g. Prices are shown without GST. A GST invoice (18%) costs about 3-5% more — please confirm before ordering."
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-base shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
+            />
+            <p className="text-xs text-muted-foreground">Shown on product pages and in the cart, only to this site&apos;s shops.</p>
           </div>
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="gw-cities">Area cities</Label>

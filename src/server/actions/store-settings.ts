@@ -20,10 +20,12 @@ import {
   updateDeliveryRules,
   updateSeasonal,
   updateShippingSettings,
+  updatePopularSearches,
 } from "@/server/services/store-settings";
 import { slabyBrandingSchema } from "@/lib/slaby/branding";
 import { deliveryRulesSchema } from "@/lib/delivery";
 import { shippingSettingsSchema } from "@/lib/shipping";
+import { popularSearchesSchema } from "@/lib/search-popular";
 
 /**
  * Store-settings server actions (order-flow configuration).
@@ -420,6 +422,40 @@ export async function saveShippingSettingsAction(input: unknown): Promise<StoreS
       return { ok: false, error: "You don't have permission to manage store settings." };
     }
     console.error("[actions/store-settings] shipping save failed:", error);
+    return { ok: false, error: "Something went wrong. Please try again." };
+  }
+}
+
+/** Save the popular searches shown when the search box opens. Owner-level. */
+export async function savePopularSearchesAction(input: unknown): Promise<StoreSettingsResult> {
+  try {
+    const viewer = await resolveViewer();
+    assertAdmin(viewer);
+    await assertPermission(viewer, PERMISSIONS.SETTINGS_MANAGE);
+    if (viewer.gatewayIds && viewer.gatewayIds.length > 0) {
+      return { ok: false, error: "You don't have permission to manage store settings." };
+    }
+    const parsed = popularSearchesSchema.safeParse(input);
+    if (!parsed.success) {
+      return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
+    }
+    const settings = await updatePopularSearches(parsed.data);
+    resetSwrCache("popular-searches");
+    await writeAudit({
+      actorType: "admin",
+      actorId: viewer.adminId,
+      action: "store_settings.search",
+      entity: "StoreSettings",
+      entityId: settings.id,
+      diff: parsed.data,
+    });
+    revalidatePath("/admin/settings");
+    return { ok: true };
+  } catch (error) {
+    if (isForbiddenError(error)) {
+      return { ok: false, error: "You don't have permission to manage store settings." };
+    }
+    console.error("[actions/store-settings] popular searches save failed:", error);
     return { ok: false, error: "Something went wrong. Please try again." };
   }
 }

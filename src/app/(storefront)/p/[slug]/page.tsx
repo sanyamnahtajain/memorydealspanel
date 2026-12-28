@@ -4,6 +4,8 @@ import { googleOAuthConfigured } from "@/server/services/google-auth";
 import { notFound } from "next/navigation";
 
 import { getViewer } from "@/server/auth/viewer";
+import { gatewayById } from "@/server/services/gateways";
+import { SiteNotice } from "@/components/storefront/SiteNotice";
 import { ANON_VIEWER, canSeePrices, isCustomer } from "@/server/types/viewer";
 import {
   getBySlugForViewer,
@@ -165,6 +167,10 @@ export default async function ProductDetailPage({ params }: PageParams) {
   const { slug } = await params;
   const viewer = await getViewer();
   const showPrices = canSeePrices(viewer);
+  // This shop's site notice (e.g. Faridabad: prices without GST), only for
+  // a shop that can see prices.
+  const siteNotice =
+    showPrices && isCustomer(viewer) && viewer.gatewayId ? ((await gatewayById(viewer.gatewayId))?.notice ?? null) : null;
   // One detail query per request (perf finding 5): a gated viewer's read is
   // byte-identical to the anon projection `generateMetadata` already fetched,
   // so share the request-cached anon read. Priced viewers branch to their own
@@ -339,6 +345,8 @@ export default async function ProductDetailPage({ params }: PageParams) {
           <ReadMoreText text={product.description} />
         </CollapsibleSection>
       ) : null}
+
+      {siteNotice ? <SiteNotice text={siteNotice} /> : null}
 
       {deliveryDisclosure ? (
         <DeliveryNote

@@ -2,6 +2,8 @@
 
 import { listActive } from "@/server/dal/categories";
 import type { CategoryChip } from "./types";
+import { swrCached } from "@/server/cache/swr";
+import { getPopularSearches } from "@/server/services/store-settings";
 
 /** Cap on how many category quick-chips the overlay shows. */
 const CHIP_LIMIT = 8;
@@ -18,4 +20,18 @@ export async function searchCategoryChips(): Promise<CategoryChip[]> {
   return categories
     .slice(0, CHIP_LIMIT)
     .map((c) => ({ name: c.name, slug: c.slug }));
+}
+
+/**
+ * Popular searches the team picked (admin › Settings › Search). No pricing,
+ * viewer-agnostic; cached for a minute so the search box opens fast.
+ */
+export async function searchPopularTerms(): Promise<string[]> {
+  const p = await swrCached("popular-searches", getPopularSearches, {
+    ttlMs: 60_000,
+    coldBudgetMs: 3_000,
+    fallback: { terms: [] },
+    label: "popular searches",
+  });
+  return p.terms;
 }

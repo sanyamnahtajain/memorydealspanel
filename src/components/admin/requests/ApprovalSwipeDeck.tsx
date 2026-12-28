@@ -37,6 +37,7 @@ import {
 import { EmptyState, useIsMobile } from "@/components/common";
 import { springs } from "@/components/motion/tokens";
 import { ViewCustomerButton } from "@/components/admin/requests/ViewCustomerButton";
+import { WhatsAppChatButton } from "@/components/admin/requests/WhatsAppChatButton";
 import {
   CustomerDetailModal,
   type CustomerDetailSeed,
@@ -895,12 +896,13 @@ function SwipeCard({
             and a button inside a button is invalid HTML and swallows keyboard
             activation. This is a sibling, never a child. */}
         {interactive && (
-          <div className="mt-3 flex border-t border-border pt-2">
+          <div className="mt-3 flex items-center gap-2 border-t border-border pt-2">
             <ViewCustomerButton
               businessName={request.businessName}
               onClick={onViewCustomer}
               className="-ml-2"
             />
+            <WhatsAppChatButton phone={request.phone} businessName={request.businessName} />
           </div>
         )}
 
@@ -1021,6 +1023,7 @@ function RequestList({
                   onClick={() => onViewCustomer(request)}
                   className="mr-1"
                 />
+                <WhatsAppChatButton phone={request.phone} businessName={request.businessName} />
                 <Button
                   variant="destructive"
                   size="sm"

@@ -50,6 +50,7 @@ import {
   type PendingRequest,
 } from "@/components/admin/requests/ApprovalSwipeDeck";
 import { ViewCustomerButton } from "@/components/admin/requests/ViewCustomerButton";
+import { WhatsAppChatButton } from "@/components/admin/requests/WhatsAppChatButton";
 import {
   CustomerDetailModal,
   type CustomerDetailSeed,
@@ -531,11 +532,12 @@ function DecidedList({
                     ? request.review.headline // "Access removed on 4 Dec — Payment pending."
                     : "Prices closed now"}
               </p>
-              {request.liveAccess ? (
-                <div className="mt-2 flex flex-wrap gap-2">
+              <div className="mt-2 flex flex-wrap gap-2">
+                <WhatsAppChatButton phone={request.phone} businessName={request.businessName} />
+                {request.liveAccess ? (
                   <RemoveAccessButton customerId={request.customerId} businessName={request.businessName} />
-                </div>
-              ) : null}
+                ) : null}
+              </div>
             </div>
             <p className="shrink-0 text-xs text-muted-foreground">
               {request.status === "APPROVED" ? "Approved" : "Rejected"}{" "}
@@ -621,6 +623,7 @@ function SnoozedList({
               ) : null}
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <WhatsAppChatButton phone={request.phone} businessName={request.businessName} />
               <ViewCustomerButton
                 businessName={request.businessName}
                 onClick={() => setDetailFor(pendingRequestSeed(request))}
@@ -798,6 +801,7 @@ function RenewalsList({
                 ) : null}
               </div>
               <div className="flex max-w-full flex-wrap items-center gap-2">
+                <WhatsAppChatButton phone={item.phone} businessName={item.businessName} />
                 <ViewCustomerButton
                   businessName={item.businessName}
                   onClick={() => setDetailFor(renewalSeed(item))}

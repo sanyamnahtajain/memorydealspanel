@@ -110,3 +110,18 @@ describe("prefill and helpers", () => {
     expect(normalizeMobile("098765-43210")).toBe("9876543210");
   });
 });
+
+describe("bill PDF address lines", () => {
+  it("prints the address, a different delivery mobile and the courier", async () => {
+    const { partyAddressLines } = await import("@/server/services/order-pdf");
+    const d = shippingDetailsSchema(couriers).parse({ ...good, altMobile: "9811112222" });
+    const lines = partyAddressLines(d, "+919876543210");
+    expect(lines).toEqual([
+      "Shop 12, Main Bazaar, Sector 15",
+      "Faridabad, Haryana - 121007",
+      "Mobile: 9811112222",
+      "Courier: Blue Dart",
+    ]);
+    expect(partyAddressLines(null, null)).toBeNull();
+  });
+});

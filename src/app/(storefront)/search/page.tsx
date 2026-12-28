@@ -7,6 +7,8 @@ import { listForViewer } from "@/server/dal/products";
 import { getViewer } from "@/server/auth/viewer";
 import { canSeePrices } from "@/server/types/viewer";
 import { discoverProducts } from "@/server/storefront/discovery";
+import { forgivingSearchIds, loadSearchIndex } from "@/server/storefront/search-index";
+import { searchPopularTerms } from "@/components/storefront/search/actions";
 import { wishlistStateForViewer } from "@/server/services/wishlist";
 import { cartCountForViewer } from "@/server/services/cart";
 import { StorefrontShell } from "@/components/shell/StorefrontShell";
@@ -87,6 +89,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
 
   const [categories, viewer] = await Promise.all([listActive(), getViewer()]);
   const categoryChips = categories.map((c) => ({ name: c.name, slug: c.slug }));
+  const popularTerms = await searchPopularTerms();
 
   // Wishlist state (badge + heart fills) and the cart badge count in ONE
   // parallel round — they are independent viewer-scoped reads.
@@ -99,7 +102,21 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const urlParams = toSearchParams(raw);
   const selection = parseSelection(urlParams, approved);
   const sort = toDiscoverSort(urlParams.get("sort"));
-  const search = rawQuery.length > 0 ? rawQuery : undefined;
+  // Forgiving search: when the words find nothing, correct typos and spacing
+  // against the catalogue's own words ("powerbank" → "power bank") and show
+  // what was searched instead (src/lib/search-correct.ts).
+  let search = rawQuery.length > 0 ? rawQuery : undefined;
+  let correctedFrom: string | null = null;
+  if (search) {
+    const index = await loadSearchIndex();
+    if (index) {
+      const { correctedTo } = forgivingSearchIds(index, search);
+      if (correctedTo) {
+        correctedFrom = search;
+        search = correctedTo;
+      }
+    }
+  }
 
   // Facets scoped to the search result set + the first faceted page, both
   // viewer-gated. Skip the work entirely when there is no query.
@@ -170,9 +187,16 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           <h1 className="mb-3 font-heading text-2xl font-bold tracking-tight text-foreground md:text-3xl">
             Search
           </h1>
+          {correctedFrom ? (
+            <p className="mb-3 rounded-lg bg-muted/60 px-3 py-2 text-sm text-muted-foreground" role="status">
+              No results for <span className="font-medium text-foreground">&ldquo;{correctedFrom}&rdquo;</span>. Showing
+              results for <span className="font-medium text-foreground">&ldquo;{search}&rdquo;</span>.
+            </p>
+          ) : null}
           <SearchLauncher
             query={rawQuery}
             categories={categoryChips}
+            popular={popularTerms}
             autoOpen={rawQuery.length === 0}
           />
         </div>

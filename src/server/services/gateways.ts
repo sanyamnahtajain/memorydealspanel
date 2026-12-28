@@ -33,6 +33,8 @@ export type GatewayRecord = {
   host: string;
   isActive: boolean;
   badgeLabel: string;
+  /** Shown to this site's shops on product pages and in the cart. */
+  notice: string | null;
   localCities: string[];
   entryCodes: GatewayEntryCode[];
   priceRules: GatewayPriceRule[];
@@ -55,6 +57,7 @@ export function toGatewayRecord(row: Row): GatewayRecord {
     host: normalizeHost(row.host),
     isActive: row.isActive,
     badgeLabel: row.badgeLabel,
+    notice: row.notice?.trim() ? row.notice.trim() : null,
     localCities: row.localCities,
     entryCodes: parseEntryCodes(row.entryCodes),
     priceRules: parsePriceRules(row.priceRules),
@@ -256,6 +259,7 @@ export async function saveGateway(
     host: form.host,
     isActive: form.isActive,
     badgeLabel: form.badgeLabel,
+    notice: form.notice ? form.notice : null,
     localCities: form.localCities,
     entryCodes: form.entryCodes.map((c) => ({
       id: c.id,

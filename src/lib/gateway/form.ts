@@ -66,6 +66,7 @@ export const gatewayFormSchema = z
       .refine((h) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h), "Enter the web address, e.g. fbd.thememorydeals.com."),
     isActive: z.boolean(),
     badgeLabel: z.string().trim().min(1, "Badge text cannot be empty.").max(20),
+    notice: z.string().trim().max(1000, "Keep the notice under 1,000 characters."),
     /** One per line or comma separated, spellings included. */
     localCities: z.array(z.string().trim().min(1).max(40)).max(40),
     entryCodes: z.array(gatewayCodeFormSchema).max(40),

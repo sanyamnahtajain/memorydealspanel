@@ -1,8 +1,9 @@
+import { buildVocabulary } from "@/lib/search-correct";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/server/db", () => ({ prisma: {} }));
 
-import { searchIndexIds, suggestFromIndex, type IndexedProduct, type SearchIndex } from "./search-index";
+import { forgivingSearchIds, searchIndexIds, suggestFromIndex, type IndexedProduct, type SearchIndex } from "./search-index";
 
 function product(id: string, name: string, extra: Partial<IndexedProduct> = {}): IndexedProduct {
   const brand = extra.brand ?? null;
@@ -20,18 +21,22 @@ function product(id: string, name: string, extra: Partial<IndexedProduct> = {}):
   };
 }
 
-const index: SearchIndex = {
-  categories: [
-    { id: "cat-pb", name: "Power Banks" },
-    { id: "cat-ch", name: "Chargers" },
-  ],
-  products: [
+const categories = [
+  { id: "cat-pb", name: "Power Banks" },
+  { id: "cat-ch", name: "Chargers" },
+];
+const products = [
     product("old-charger", "Ambrane 20W Charger", { categoryId: "cat-ch", brand: "Ambrane", createdAt: 1 }),
     product("new-car", "Zebronics Car Charger 60W", { categoryId: "cat-ch", brand: "Zebronics", createdAt: 5 }),
     product("charger-first", "Charger Fast 33W", { categoryId: "cat-ch", createdAt: 2 }),
     product("ambrane-pb", "Ambrane 20000mAh", { categoryId: "cat-pb", brand: "Ambrane", createdAt: 3 }),
     product("cable", "Type C Cable", { categoryId: "cat-other", tags: ["charging"], createdAt: 4 }),
-  ],
+    product("airpods", "Realme Airpods Pro", { categoryId: "cat-other", brand: "Realme", createdAt: 6 }),
+];
+const index: SearchIndex = {
+  categories,
+  products,
+  vocab: buildVocabulary([...products.flatMap((p) => [...p.fields, ...p.tags]), ...categories.map((c) => c.name)]),
 };
 
 describe("searchIndexIds", () => {
@@ -66,5 +71,26 @@ describe("suggestFromIndex", () => {
     const rows = suggestFromIndex(index, "charger", 2);
     expect(rows.map((r) => r.id)).toEqual(["charger-first", "new-car"]);
     expect(Object.keys(rows[0]).sort()).toEqual(["brand", "id", "name", "slug", "thumbUrl"]);
+  });
+});
+
+describe("forgivingSearchIds (typos and spaces)", () => {
+  it("leaves a search that already finds products alone", () => {
+    expect(forgivingSearchIds(index, "charger").correctedTo).toBeNull();
+  });
+  it("fixes a typo", () => {
+    const r = forgivingSearchIds(index, "chargr");
+    expect(r.correctedTo).toBe("charger");
+    expect(r.ids).toContain("charger-first");
+  });
+  it("fixes swapped letters in a brand", () => {
+    expect(forgivingSearchIds(index, "ambrnae").ids).toContain("ambrane-pb");
+  });
+  it("joins words typed apart", () => {
+    const r = forgivingSearchIds(index, "air pods");
+    expect(r.ids).toEqual(["airpods"]);
+  });
+  it("gives up cleanly on nonsense", () => {
+    expect(forgivingSearchIds(index, "qqqqzzzz")).toEqual({ ids: [], correctedTo: null });
   });
 });

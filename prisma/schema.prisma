@@ -959,6 +959,9 @@ model Gateway {
   isActive    Boolean    @default(true)
   // Badge shown on the gateway's shops in admin ("Local").
   badgeLabel  String     @default("Local")
+  // Notice shown to this site's shops on product pages and in the cart
+  // (e.g. "prices are without GST; a GST invoice costs 3-5% more").
+  notice      String?
   // Cities counted as this gateway's area (spellings included); used for the
   // badge on shops that signed up on the main site and to point them here.
   localCities String[]   @default([])
@@ -1009,6 +1012,8 @@ model StoreSettings {
   // Seasonal look (winter snow, festive touches) — src/lib/seasonal.ts;
   // absent or malformed => "auto" (follows the calendar), never a crash.
   seasonal           Json?
+  // Popular searches shown when the search box opens (src/lib/search-popular.ts).
+  search             Json?
   // Order feedback list settings (src/lib/feedback.ts). Absent = defaults.
   feedback           Json?
   // Courier details asked before an order is placed + the courier-slip

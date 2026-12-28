@@ -16,6 +16,7 @@ import { GENERAL_GROUP_CODE, GENERAL_GROUP_NAME } from "@/lib/billing-groups/typ
 import { parseStoredTracking, trackingSummary } from "@/lib/tracking";
 import { ORDER_STATUS_LABEL } from "@/components/storefront/orders/order-status";
 import { revisionLabel } from "@/lib/order-edits";
+import { courierLabel, parseStoredShipping, shippingAddressLines, type ShippingDetails } from "@/lib/shipping";
 
 /**
  * Order PDF (owner request) — a received order rendered in the shop's
@@ -31,6 +32,22 @@ import { revisionLabel } from "@/lib/order-edits";
  * numbers with an "Rs." grand total — Helvetica/WinAnsi cannot encode "₹"
  * (their own billing software prints a placeholder there too).
  */
+
+/**
+ * The courier-details address as bill lines (null when the order has none):
+ * address, landmark, "City, State - PIN", a delivery mobile when it differs
+ * from the account phone, and the courier chosen.
+ */
+export function partyAddressLines(d: ShippingDetails | null, accountPhone: string | null): string[] | null {
+  if (!d) return null;
+  const digits = (p: string | null) => (p ?? "").replace(/\D/g, "").slice(-10);
+  const phones = [d.mobile, d.altMobile].filter(Boolean).filter((p) => digits(p) !== digits(accountPhone));
+  return [
+    ...shippingAddressLines(d),
+    ...(phones.length ? [`Mobile: ${phones.join(", ")}`] : []),
+    `Courier: ${courierLabel(d)}`,
+  ];
+}
 
 /* ------------------------------------------------------------------ */
 /* Amount in words (Indian system)                                     */
@@ -133,6 +150,12 @@ export interface OrderPdfData {
   partyGstin?: string | null;
   /** Buyer's city, for the delivery/party block. */
   partyCity?: string | null;
+  /**
+   * Delivery address from the courier-details step (src/lib/shipping.ts):
+   * printed under Party Details so the team never re-types it for the courier.
+   * Replaces the bare city line when present.
+   */
+  partyAddress?: string[] | null;
   /** Plain-English order status ("Confirmed", "Completed", …). */
   statusLabel?: string | null;
   /**
@@ -411,7 +434,14 @@ export async function renderOrderPdf(
         y -= 12;
         text(data.partyPhone, M + 2, 9, helv, MUTED);
       }
-      if (data.partyCity) {
+      if (data.partyAddress && data.partyAddress.length > 0) {
+        for (const line of data.partyAddress) {
+          for (const part of wrapToWidth(line, helv, 9, W / 2 - 10)) {
+            y -= 12;
+            text(part, M + 2, 9, helv, MUTED);
+          }
+        }
+      } else if (data.partyCity) {
         y -= 12;
         text(data.partyCity, M + 2, 9, helv, MUTED);
       }
@@ -1058,6 +1088,7 @@ export async function buildOrderPdf(
     partyPhone: order.customer.phone ?? null,
     partyGstin: order.customer.gstNumber ?? null,
     partyCity: order.customer.city ?? null,
+    partyAddress: partyAddressLines(parseStoredShipping(order.shippingDetails), order.customer.phone ?? null),
     statusLabel: ORDER_STATUS_LABEL[order.status] ?? order.status,
     revisionLabel: revisionLabel(order.version),
     // The customer's own note on the order. `adminNote` is deliberately NOT

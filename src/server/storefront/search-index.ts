@@ -1,6 +1,7 @@
 import { prisma } from "@/server/db";
 import { swrCached, resetSwrCache } from "@/server/cache/swr";
 import { categoryNameMatchesQuery, termVariants } from "@/lib/search-normalize";
+import { buildVocabulary, correctQuery, type Vocabulary } from "@/lib/search-correct";
 
 /**
  * In-memory storefront search index.
@@ -42,6 +43,8 @@ export interface IndexedProduct {
 export interface SearchIndex {
   products: IndexedProduct[];
   categories: { id: string; name: string }[];
+  /** Catalogue words, for correcting a search that finds nothing. */
+  vocab: Vocabulary;
 }
 
 const KEY = "search-index";
@@ -88,7 +91,11 @@ async function build(): Promise<SearchIndex> {
       createdAt: row.createdAt.getTime(),
     };
   });
-  return { products, categories };
+  const vocab = buildVocabulary([
+    ...products.flatMap((p) => [...p.fields, ...p.tags]),
+    ...categories.map((c) => c.name),
+  ]);
+  return { products, categories, vocab };
 }
 
 /** The index, or null when it could not be built in time (callers then use the database). */
@@ -172,10 +179,25 @@ export interface Suggestion {
   thumbUrl: string | null;
 }
 
+/**
+ * Matches for a query; when there are none, the query is corrected against
+ * the catalogue's own words (typos, missing or extra spaces) and searched
+ * again. `correctedTo` says which words were used, so the page can show
+ * "Showing results for …".
+ */
+export function forgivingSearchIds(index: SearchIndex, query: string): { ids: string[]; correctedTo: string | null } {
+  const ids = searchIndexIds(index, query);
+  if (ids.length > 0) return { ids, correctedTo: null };
+  const corrected = correctQuery(query, index.vocab);
+  if (!corrected) return { ids, correctedTo: null };
+  const retry = searchIndexIds(index, corrected);
+  return retry.length > 0 ? { ids: retry, correctedTo: corrected } : { ids, correctedTo: null };
+}
+
 /** The top few matches, in the shape the search sheet draws. */
 export function suggestFromIndex(index: SearchIndex, query: string, limit = 8): Suggestion[] {
   const byId = new Map(index.products.map((p) => [p.id, p]));
-  return searchIndexIds(index, query)
+  return forgivingSearchIds(index, query).ids
     .slice(0, limit)
     .map((id) => byId.get(id)!)
     .map(({ id, name, slug, brand, thumbUrl }) => ({ id, name, slug, brand, thumbUrl }));

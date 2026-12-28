@@ -15,6 +15,7 @@ import {
   Wrench,
   UserCog,
   Snowflake,
+  Search,
 } from "lucide-react";
 
 import { APP_NAME } from "@/lib/constants";
@@ -31,7 +32,8 @@ import { getMaintenance } from "@/server/services/maintenance";
 import { StoreSettingsForm } from "@/components/admin/settings/StoreSettingsForm";
 import { DeliverySettingsForm } from "@/components/admin/settings/DeliverySettingsForm";
 import { parseDeliveryRules } from "@/lib/delivery";
-import { getSeasonal, getShippingSettings, getStoreSettings } from "@/server/services/store-settings";
+import { getPopularSearches, getSeasonal, getShippingSettings, getStoreSettings } from "@/server/services/store-settings";
+import { PopularSearchesForm } from "@/components/admin/settings/PopularSearchesForm";
 import { ShippingSettingsForm } from "@/components/admin/settings/ShippingSettingsForm";
 import { SeasonalForm } from "@/components/admin/settings/SeasonalForm";
 
@@ -59,7 +61,12 @@ export default async function AdminSettingsPage() {
     }),
     getStoreSettings(),
   ]);
-  const [maintenance, seasonal, shipping] = await Promise.all([getMaintenance(), getSeasonal(), getShippingSettings()]);
+  const [maintenance, seasonal, shipping, popular] = await Promise.all([
+    getMaintenance(),
+    getSeasonal(),
+    getShippingSettings(),
+    getPopularSearches(),
+  ]);
 
   return (
     <AdminShell title="Settings">
@@ -77,6 +84,15 @@ export default async function AdminSettingsPage() {
           description="Theme, layout density, default view, and motion — applied instantly and remembered on this device."
         >
           <PreferencesPanel />
+        </SettingsSection>
+
+        {/* Popular searches shown when shops open search (lib/search-popular). */}
+        <SettingsSection
+          icon={Search}
+          title="Search"
+          description="Words shops look for most, shown as tap-to-search chips the moment they open search."
+        >
+          <PopularSearchesForm initial={popular.terms} />
         </SettingsSection>
 
         {/* Courier details at checkout + courier slip (lib/shipping). */}

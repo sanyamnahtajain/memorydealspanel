@@ -26,7 +26,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import {
+import { TrendingUp,
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
@@ -136,6 +136,8 @@ interface SearchOverlayProps {
   initialQuery?: string;
   /** Category chips shown when the query is empty. */
   categories?: CategoryChip[];
+  /** Popular searches the team picked (admin › Settings › Search). */
+  popular?: string[];
 }
 
 export function SearchOverlay({
@@ -143,6 +145,7 @@ export function SearchOverlay({
   onClose,
   initialQuery = "",
   categories = [],
+  popular = [],
 }: SearchOverlayProps) {
   const router = useRouter();
   const reducedMotion = useReducedMotion();
@@ -466,6 +469,7 @@ export function SearchOverlay({
                 <EmptyQueryPanel
                   recents={recents}
                   categories={categories}
+                  popular={popular}
                   active={activeRow}
                   listRef={listRef}
                   onPickRecent={submit}
@@ -597,9 +601,11 @@ function EmptyQueryPanel({
   onPickRecent,
   onClearRecents,
   onClose,
+  popular,
 }: {
   recents: string[];
   categories: CategoryChip[];
+  popular: string[];
   active: number;
   listRef: React.RefObject<HTMLElement | null>;
   onPickRecent: (q: string) => void;
@@ -608,8 +614,9 @@ function EmptyQueryPanel({
 }) {
   const hasRecents = recents.length > 0;
   const hasCategories = categories.length > 0;
+  const hasPopular = popular.length > 0;
 
-  if (!hasRecents && !hasCategories) {
+  if (!hasRecents && !hasCategories && !hasPopular) {
     return (
       <div className="flex flex-col items-center px-6 pt-14 text-center md:pt-10">
         <span className="flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
@@ -675,6 +682,30 @@ function EmptyQueryPanel({
                   aria-hidden
                 />
                 <span className="truncate">{r}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {hasPopular ? (
+        <section>
+          <h2 className="mb-2.5 px-1 text-[11px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
+            Popular searches
+          </h2>
+          <div className="flex flex-wrap gap-2">
+            {popular.map((term) => (
+              <button
+                key={term}
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  onPickRecent(term);
+                }}
+                className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full bg-primary/8 px-3.5 text-sm font-medium text-foreground outline-none ring-1 ring-primary/20 transition-[background-color,transform] duration-150 hover:bg-primary/12 focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.97] md:min-h-10"
+              >
+                <TrendingUp className="size-3.5 shrink-0 text-primary" aria-hidden />
+                <span className="truncate">{term}</span>
               </button>
             ))}
           </div>
