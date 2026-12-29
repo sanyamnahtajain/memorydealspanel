@@ -1,19 +1,29 @@
 import type { MetadataRoute } from "next";
 
+import { currentGateway } from "@/server/auth/entry-gate";
+import { appIconUrl, storeIdentity } from "@/lib/app-identity";
+
 /**
- * PWA Web App Manifest for MemoryDeals.
+ * PWA Web App Manifest, per address: the main shop installs as "The Memory
+ * Deals"; a site of its own (fbd.…) installs as "TMD Faridabad" with its own
+ * id and a labelled icon, so both apps can sit on one phone (src/lib/app-identity.ts).
+ * The admin panel has its own manifest (/admin.webmanifest).
  *
- * Served at /manifest.webmanifest by Next.js. Makes both the storefront and
- * admin surfaces installable on Android Chrome (the PRD's target device),
- * which accepts SVG icons for install.
- *
- * Colors are literal brand values (electric blue #2563EB) — the manifest is
- * outside the component/token system, so hardcoding is correct here.
+ * Colors are literal brand values — the manifest is outside the token system.
  */
-export default function manifest(): MetadataRoute.Manifest {
+export default async function manifest(): Promise<MetadataRoute.Manifest> {
+  let site: { name: string; slug: string } | null = null;
+  try {
+    const g = await currentGateway();
+    site = g ? { name: g.name, slug: g.slug } : null;
+  } catch {
+    site = null; // never fail the manifest: fall back to the main app
+  }
+  const app = storeIdentity(site);
   return {
-    name: "The Memory Deals",
-    short_name: "TMD",
+    id: app.id,
+    name: app.name,
+    short_name: app.shortName,
     description:
       "The Memory Deals — a hub of mobile accessories. Wholesale prices on chargers, cables, power banks and more, for approved retailers.",
     start_url: "/",
@@ -26,24 +36,9 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#0A0A0B",
     categories: ["business", "shopping"],
     icons: [
-      {
-        src: "/icons/icon-192.png",
-        sizes: "192x192",
-        type: "image/png",
-        purpose: "any",
-      },
-      {
-        src: "/icons/icon-512.png",
-        sizes: "512x512",
-        type: "image/png",
-        purpose: "any",
-      },
-      {
-        src: "/icons/icon-512.png",
-        sizes: "512x512",
-        type: "image/png",
-        purpose: "maskable",
-      },
+      { src: appIconUrl(192, app.label), sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: appIconUrl(512, app.label), sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: appIconUrl(512, app.label), sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   };
 }

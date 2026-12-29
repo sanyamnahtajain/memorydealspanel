@@ -525,6 +525,8 @@ export function CartView({
   // Courier details step: "Place order" opens the form; the form places it.
   const [deliveryOpen, setDeliveryOpen] = React.useState(false);
   const [deliveryError, setDeliveryError] = React.useState<string | null>(null);
+  // What the shop typed, kept if the sheet is closed (swipe, back) before placing.
+  const [draft, setDraft] = React.useState<ShippingDetails | null>(null);
 
   // Plain functions (no useCallback): the React compiler memoizes these.
   async function submitOrder(shipping?: ShippingDetails) {
@@ -549,6 +551,13 @@ export function CartView({
       return;
     }
     setPlacing(false);
+    if (!("needsLogin" in result && result.needsLogin) && result.error === "shipping" && !deliveryStep) {
+      // The page was opened before the address step was switched on: it has
+      // no form yet. Say so and reload, so the next tap shows the form.
+      toast.error(result.message);
+      router.refresh();
+      return;
+    }
     if (!("needsLogin" in result && result.needsLogin) && result.error === "shipping") {
       // Keep the form open with the server's reason (e.g. a courier that was
       // just removed); everything typed stays.
@@ -744,7 +753,8 @@ export function CartView({
           onOpenChange={(o) => {
             if (!placing) setDeliveryOpen(o);
           }}
-          step={deliveryStep}
+          step={draft ? { ...deliveryStep, initial: draft } : deliveryStep}
+          onDraft={setDraft}
           placing={placing}
           totalLabel={priced && payablePaise != null ? formatPaise(payablePaise) : null}
           serverError={deliveryError}

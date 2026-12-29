@@ -151,7 +151,8 @@ export async function requestAccess(
         city: input.city ?? null,
         // Re-applying through a site moves the shop to that site.
         gatewayId: placement.gatewayId,
-        handledByAdminId: placement.handledByAdminId,
+        // Keep the team member already looking after the shop unless a code names a new one.
+        ...(placement.handledByAdminId ? { handledByAdminId: placement.handledByAdminId } : {}),
         status: "PENDING",
         requests: { create: { status: "PENDING" } },
       },

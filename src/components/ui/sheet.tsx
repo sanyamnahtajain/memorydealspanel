@@ -105,8 +105,10 @@ function useSwipeToClose(
       const t = e.target
       const b = body()
       const inBody = t instanceof Element && b?.contains(t)
-      // From the body only when it is already at the top (like iOS sheets).
-      if (!fromDragArea(t) && !(inBody && (b?.scrollTop ?? 0) <= 0)) return
+      // From the body only when it is already at the top (like iOS sheets),
+      // and never from a form field: a drag there is typing or selecting text.
+      const inField = t instanceof Element && Boolean(t.closest("input,textarea,select,[contenteditable],[role=combobox],[role=listbox]"))
+      if (!fromDragArea(t) && !(inBody && !inField && (b?.scrollTop ?? 0) <= 0)) return
       tracking = true
       dragging = false
       startY = e.touches[0].clientY
@@ -136,7 +138,17 @@ function useSwipeToClose(
       el.style.transition = "transform 200ms ease-out"
       if (dy > SWIPE_CLOSE_PX || v > SWIPE_CLOSE_VELOCITY) {
         el.style.transform = "translateY(100%)"
-        window.setTimeout(() => closeRef.current?.click(), 160)
+        window.setTimeout(() => {
+          closeRef.current?.click()
+          // The owner may refuse to close (e.g. while an order is being
+          // placed): then slide the panel back instead of leaving it hidden.
+          window.setTimeout(() => {
+            if (el.isConnected) {
+              el.style.transition = "transform 200ms ease-out"
+              el.style.transform = ""
+            }
+          }, 250)
+        }, 160)
       } else {
         el.style.transform = ""
       }

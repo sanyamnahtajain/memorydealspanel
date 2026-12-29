@@ -64,7 +64,9 @@ export default async function StorefrontLayout({
       const href = own ? `https://${own.host}/` : `${siteBaseUrl().replace(/\/+$/, "")}/`;
       const label = own ? own.host : siteBaseUrl().replace(/^https?:\/\//, "").replace(/\/+$/, "");
       // A gateway that no longer exists has nowhere to send the shop: let it browse.
-      if (own || !mine) return <WrongSiteNotice href={href} siteLabel={label} />;
+      // A site that has been switched off keeps its shops (they keep its
+      // rates): never lock them out with a notice that points nowhere.
+      if ((own && own.isActive) || !mine) return <WrongSiteNotice href={href} siteLabel={label} />;
     }
   }
 

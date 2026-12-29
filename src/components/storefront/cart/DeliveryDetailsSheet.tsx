@@ -40,7 +40,6 @@ import { useIsMobile } from "@/components/common/use-is-mobile";
 import { cn } from "@/lib/utils";
 import {
   INDIAN_STATES,
-  OTHER_COURIER,
   shippingDetailsSchema,
   type ShippingDetails,
 } from "@/lib/shipping";
@@ -62,6 +61,7 @@ export function DeliveryDetailsSheet({
   serverError,
   onSubmit,
   copy,
+  onDraft,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -74,6 +74,8 @@ export function DeliveryDetailsSheet({
   onSubmit: (details: ShippingDetails) => void;
   /** Wording for other uses of the same form (e.g. the admin editing an order). */
   copy?: { title?: string; description?: string; submitLabel?: string; busyLabel?: string };
+  /** Every change to the form, so a closed sheet can reopen with what was typed. */
+  onDraft?: (d: ShippingDetails) => void;
 }) {
   const isMobile = useIsMobile();
   const title = copy?.title ?? "Delivery details";
@@ -88,6 +90,7 @@ export function DeliveryDetailsSheet({
       inSheet={inSheet}
       submitLabel={copy?.submitLabel}
       busyLabel={copy?.busyLabel}
+      onDraft={onDraft}
     />
   );
 
@@ -129,6 +132,7 @@ function DeliveryForm({
   inSheet,
   submitLabel,
   busyLabel,
+  onDraft,
 }: {
   step: DeliveryStep;
   placing: boolean;
@@ -139,11 +143,17 @@ function DeliveryForm({
   inSheet: boolean;
   submitLabel?: string;
   busyLabel?: string;
+  onDraft?: (d: ShippingDetails) => void;
 }) {
   const [d, setD] = React.useState<ShippingDetails>(step.initial);
   const [errors, setErrors] = React.useState<Errors>({});
   const schema = React.useMemo(() => shippingDetailsSchema(step.couriers), [step.couriers]);
-  const choices = [...step.couriers, OTHER_COURIER];
+  // Report what was typed to the owner after render (never during it), so a
+  // closed sheet reopens with the shop's typing.
+  const initial = step.initial;
+  React.useEffect(() => {
+    if (d !== initial) onDraft?.(d);
+  }, [d, initial, onDraft]);
 
   const set = <K extends keyof ShippingDetails>(k: K, v: ShippingDetails[K]) => {
     setD((prev) => ({ ...prev, [k]: v }));
@@ -163,7 +173,11 @@ function DeliveryForm({
       setErrors(next);
       // Bring the first problem into view on a small screen.
       const first = Object.keys(next)[0];
-      if (first) document.getElementById(`ship-${first}`)?.focus();
+      if (first) {
+        const el = document.getElementById(`ship-${first}`);
+        el?.focus();
+        el?.scrollIntoView({ block: "center", behavior: "smooth" });
+      }
       return;
     }
     onSubmit(parsed.data);
@@ -262,42 +276,24 @@ function DeliveryForm({
         ))}
       </div>
 
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Courier</legend>
-        <div role="radiogroup" aria-label="Courier" className="flex flex-wrap gap-2">
-          {choices.map((c) => {
-            const on = d.courier.toLowerCase() === c.toLowerCase();
-            return (
-              <button
-                key={c}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => set("courier", c)}
-                className={cn(
-                  "min-h-10 rounded-full border px-4 text-sm transition-colors",
-                  on
-                    ? "border-primary bg-primary/10 font-medium text-primary"
-                    : "border-border bg-background hover:bg-muted",
-                )}
-              >
-                {c}
-              </button>
-            );
-          })}
-        </div>
-        {d.courier === OTHER_COURIER ? (
+      {field("courier", "Courier preference", (
+        <>
           <Input
-            {...aria("courierOther")}
-            value={d.courierOther}
-            onChange={(e) => set("courierOther", e.target.value)}
-            placeholder="Courier name"
+            {...aria("courier")}
+            value={d.courier}
+            onChange={(e) => set("courier", e.target.value)}
             maxLength={40}
+            list="ship-courier-list"
+            placeholder="e.g. DTDC, Delhivery, Anjani"
+            autoComplete="off"
           />
-        ) : null}
-        {errors.courier ? <p className="text-xs text-destructive">{errors.courier}</p> : null}
-        {errors.courierOther ? <p id="ship-courierOther-err" className="text-xs text-destructive">{errors.courierOther}</p> : null}
-      </fieldset>
+          <datalist id="ship-courier-list">
+            {step.couriers.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        </>
+      ), { optional: true })}
 
       {step.chargeNote ? (
         <div className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
@@ -306,14 +302,14 @@ function DeliveryForm({
         </div>
       ) : null}
 
-      {serverError ? (
-        <p role="alert" className="rounded-lg border border-destructive/25 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {serverError}
-        </p>
-      ) : null}
       </Fields>
 
       <Submit inSheet={inSheet}>
+        {serverError ? (
+          <p role="alert" className="mb-2 rounded-lg border border-destructive/25 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {serverError}
+          </p>
+        ) : null}
         <Button type="submit" size="lg" disabled={placing} className="w-full">
           {placing ? <Loader2Icon className="animate-spin" aria-hidden /> : null}
           {placing

@@ -143,10 +143,20 @@ describe("courier details at checkout", () => {
     expect(await prisma.cartItem.count({ where: { customerId: shop } })).toBe(1);
   });
 
-  it("refuses a courier that is not in the list", async () => {
+  it("takes any courier preference, or none, and still places the order", async () => {
     await setShipping(true);
     const shop = await makeShop();
     const r = await placeOrder(shop, { shipping: { ...details, courier: "Gati" } });
+    expect(r.ok).toBe(true);
+    const shop2 = await makeShop();
+    const r2 = await placeOrder(shop2, { shipping: { ...details, courier: "" } });
+    expect(r2.ok).toBe(true);
+  });
+
+  it("still refuses an address without a valid PIN", async () => {
+    await setShipping(true);
+    const shop = await makeShop();
+    const r = await placeOrder(shop, { shipping: { ...details, pin: "12" } });
     expect(r.ok).toBe(false);
   });
 

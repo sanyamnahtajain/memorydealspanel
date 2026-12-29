@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from "next";
+import { currentGateway } from "@/server/auth/entry-gate";
+import { appIconUrl, storeIdentity } from "@/lib/app-identity";
 import { cookies, headers } from "next/headers";
 import { Geist, Geist_Mono } from "next/font/google";
 import { AppToaster } from "@/components/common";
@@ -33,7 +35,15 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-export const metadata: Metadata = {
+const BASE_ICONS = {
+  icon: [
+    { url: "/favicon.png", type: "image/png", sizes: "64x64" },
+    { url: "/icons/icon-192.png", type: "image/png", sizes: "192x192" },
+  ],
+  apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180" }],
+};
+
+const BASE_METADATA: Metadata = {
   metadataBase: new URL(siteBaseUrl()),
   title: {
     default: "The Memory Deals — A Hub of Mobile Accessories",
@@ -42,14 +52,29 @@ export const metadata: Metadata = {
   description:
     "The Memory Deals — a hub of mobile accessories. Wholesale prices on chargers, cables, power banks, cases and more, visible to approved retailers only.",
   applicationName: "The Memory Deals",
-  icons: {
-    icon: [
-      { url: "/favicon.png", type: "image/png", sizes: "64x64" },
-      { url: "/icons/icon-192.png", type: "image/png", sizes: "192x192" },
-    ],
-    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180" }],
-  },
+  icons: BASE_ICONS,
 };
+
+/**
+ * Per address: on a site of its own (fbd.…) the iPhone home-screen name and
+ * icon say "TMD Faridabad", so it never looks like the main shop's app
+ * (src/lib/app-identity.ts). Any failure falls back to the main identity.
+ */
+export async function generateMetadata(): Promise<Metadata> {
+  try {
+    const g = await currentGateway();
+    if (!g) return BASE_METADATA;
+    const app = storeIdentity({ name: g.name, slug: g.slug });
+    return {
+      ...BASE_METADATA,
+      applicationName: app.shortName,
+      appleWebApp: { capable: true, title: app.shortName },
+      icons: { ...BASE_ICONS, apple: [{ url: appIconUrl(180, app.label), sizes: "180x180" }] },
+    };
+  } catch {
+    return BASE_METADATA;
+  }
+}
 
 export const viewport: Viewport = {
   width: "device-width",

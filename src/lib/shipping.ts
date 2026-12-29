@@ -134,7 +134,7 @@ const MOBILE_RE = /^[6-9]\d{9}$/;
  * name that was removed meanwhile is refused instead of silently stored.
  */
 export function shippingDetailsSchema(couriers: readonly string[]) {
-  const choices = new Set([...couriers, OTHER_COURIER].map((c) => c.toLowerCase()));
+
   return z
     .object({
       shopName: cleanLine(120).pipe(z.string().min(2, "Enter the shop name")),
@@ -160,22 +160,18 @@ export function shippingDetailsSchema(couriers: readonly string[]) {
         .default("")
         .transform(normalizeMobile)
         .pipe(z.string().refine((s) => s === "" || MOBILE_RE.test(s), "Enter a 10-digit mobile number or leave it empty")),
-      courier: cleanLine(40).pipe(
-        z.string().refine((c) => choices.has(c.toLowerCase()), "Choose a courier"),
-      ),
+      // Courier PREFERENCE, optional free text (Raghav, 29 Dec: "Courier
+      // preference (e.g. DTDC, Delhivery, Anjani)"; the team decides). The
+      // admin's courier list is only offered as suggestions.
+      courier: cleanLine(40).default(""),
       courierOther: cleanLine(40).default(""),
     })
-    .superRefine((d, ctx) => {
-      if (d.courier.toLowerCase() === OTHER_COURIER.toLowerCase() && d.courierOther.length < 2) {
-        ctx.addIssue({ code: "custom", path: ["courierOther"], message: "Write the courier name" });
-      }
-    })
-    .transform((d) => ({
-      ...d,
-      // Keep the admin's spelling of the courier ("blue dart" → "Blue Dart").
-      courier: [...couriers, OTHER_COURIER].find((c) => c.toLowerCase() === d.courier.toLowerCase()) ?? d.courier,
-      courierOther: d.courier.toLowerCase() === OTHER_COURIER.toLowerCase() ? d.courierOther : "",
-    }));
+    .transform((d) => {
+      const typed = d.courier.toLowerCase() === OTHER_COURIER.toLowerCase() ? d.courierOther : d.courier;
+      // Keep the admin's spelling of a listed courier ("blue dart" → "Blue Dart").
+      const listed = [...couriers].find((c) => c.toLowerCase() === typed.toLowerCase());
+      return { ...d, courier: listed ?? typed, courierOther: "" };
+    });
 }
 
 const storedSchema = z.object({
@@ -188,7 +184,7 @@ const storedSchema = z.object({
   pin: z.string(),
   mobile: z.string(),
   altMobile: z.string().catch(""),
-  courier: z.string(),
+  courier: z.string().catch(""),
   courierOther: z.string().catch(""),
 });
 
@@ -200,7 +196,8 @@ export function parseStoredShipping(raw: unknown): ShippingDetails | null {
 
 /** "Blue Dart" or, for Other, the name the shop wrote. */
 export function courierLabel(d: Pick<ShippingDetails, "courier" | "courierOther">): string {
-  return d.courier === OTHER_COURIER && d.courierOther ? d.courierOther : d.courier;
+  const name = d.courier === OTHER_COURIER ? d.courierOther : d.courier;
+  return name?.trim() ? name.trim() : "Not given";
 }
 
 /** Address lines as printed on a slip / shown to the admin. */
@@ -233,9 +230,9 @@ export function prefillShipping(
   couriers: readonly string[],
 ): ShippingDetails {
   if (saved) {
-    // A courier the admin has since removed → make the shop choose again.
-    const ok = [...couriers, OTHER_COURIER].some((c) => c.toLowerCase() === saved.courier.toLowerCase());
-    return ok ? saved : { ...saved, courier: "", courierOther: "" };
+    // Courier is a free-text preference now; an old "Other" choice keeps its typed name.
+    void couriers;
+    return saved.courier === OTHER_COURIER ? { ...saved, courier: saved.courierOther, courierOther: "" } : saved;
   }
   return {
     shopName: shop.businessName,

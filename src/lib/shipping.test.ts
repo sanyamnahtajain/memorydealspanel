@@ -44,13 +44,16 @@ describe("shippingDetailsSchema", () => {
     expect(paths).toEqual(expect.arrayContaining(["pin", "mobile", "address"]));
   });
 
-  it("refuses a courier that is not in the list", () => {
-    const r = shippingDetailsSchema(couriers).safeParse({ ...good, courier: "Gati" });
-    expect(r.success).toBe(false);
+  it("takes any courier preference as free text, or none (Raghav, 29 Dec)", () => {
+    expect(shippingDetailsSchema(couriers).parse({ ...good, courier: "Anjani" }).courier).toBe("Anjani");
+    const none = shippingDetailsSchema(couriers).parse({ ...good, courier: "" });
+    expect(none.courier).toBe("");
+    expect(courierLabel(none)).toBe("Not given");
+    // A listed courier keeps the admin's spelling.
+    expect(shippingDetailsSchema(couriers).parse({ ...good, courier: "blue dart" }).courier).toBe("Blue Dart");
   });
 
-  it("needs a name for Other, and keeps it", () => {
-    expect(shippingDetailsSchema(couriers).safeParse({ ...good, courier: "Other", courierOther: "" }).success).toBe(false);
+  it("still reads an old 'Other' choice as its typed name", () => {
     const r = shippingDetailsSchema(couriers).parse({ ...good, courier: "Other", courierOther: "Shree Maruti" });
     expect(courierLabel(r)).toBe("Shree Maruti");
   });
@@ -86,10 +89,10 @@ describe("prefill and helpers", () => {
     expect(p).toMatchObject({ shopName: "Sharma Mobiles", customerName: "Ravi", mobile: "9876543210", city: "Faridabad", courier: "" });
   });
 
-  it("reuses the saved details, but clears a courier that was removed", () => {
+  it("reuses the saved details, courier included (it is free text now)", () => {
     const saved = shippingDetailsSchema(couriers).parse(good);
     expect(prefillShipping(saved, shop, couriers).courier).toBe("Blue Dart");
-    expect(prefillShipping(saved, shop, ["DTDC"]).courier).toBe("");
+    expect(prefillShipping(saved, shop, ["DTDC"]).courier).toBe("Blue Dart");
   });
 
   it("parses stored JSON defensively", () => {
