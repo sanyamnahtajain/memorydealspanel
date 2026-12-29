@@ -547,7 +547,8 @@ export function NotificationSettingsPanel({
           />
         ) : null}
 
-        {push.status === "unconfigured" ? (
+        {/* A server-config message is for the team only, never for shops. */}
+        {push.status === "unconfigured" && variant === "admin" ? (
           <DeviceCard
             tone="warn"
             icon={<Wrench className="size-5" aria-hidden />}

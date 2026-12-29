@@ -22,9 +22,10 @@ import { BusinessProfileForm } from "@/components/storefront/account/BusinessPro
 import { EditDetailsSheet } from "@/components/storefront/account/EditDetailsSheet";
 import { NotificationSettingsPanel } from "@/components/notify/NotificationSettingsPanel";
 import { getNotifyTopicStates } from "@/server/services/notify-prefs";
+import { vapidConfigured } from "@/server/notify/push";
 
 export const metadata: Metadata = {
-  title: "Your account — MemoryDeals",
+  title: "Your account",
   robots: { index: false, follow: false },
 };
 
@@ -211,6 +212,7 @@ export default async function AccountPage({
             savedCount={savedCount}
             canOrder={hasLivePrices}
             hasBusinessSection={gstEnabled}
+            hasAlertsSection={vapidConfigured()}
           />
         </FadeUp>
 
@@ -259,6 +261,9 @@ export default async function AccountPage({
             (is this browser allowed to alert, is the app installed) is
             resolved client-side inside the panel; only the per-topic choices
             come from the server. */}
+        {/* Hidden while the server has no alert keys: a shop must never see a
+            setup message, and there is nothing it could switch on. */}
+        {vapidConfigured() ? (
         <FadeUp delay={0.12}>
           <div
             id="account-alerts"
@@ -278,6 +283,7 @@ export default async function AccountPage({
             <NotificationSettingsPanel topics={notifyTopics} variant="storefront" />
           </div>
         </FadeUp>
+        ) : null}
 
         {/* Business & tax details — GSTIN + place of supply. Only when the
             seller has GST enabled; otherwise this card is absent (pre-GST). */}

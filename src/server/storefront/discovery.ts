@@ -324,7 +324,10 @@ function buildOrderBy(
       return [{ price: "desc" }, { id: "asc" }];
     case "newest":
     default:
-      return [{ createdAt: "desc" }, { id: "asc" }];
+      // Default order only: out-of-stock products go last (the enum is stored
+      // as text, IN_STOCK < LOW < OUT_OF_STOCK). A sort the shop picks on
+      // purpose (price, name) stays exact. The id cursor still pages in order.
+      return [{ stockStatus: "asc" }, { createdAt: "desc" }, { id: "asc" }];
   }
 }
 

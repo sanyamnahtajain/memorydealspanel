@@ -215,7 +215,8 @@ function getStore(): PushStore {
   return globalForPush.__memorydealsPushStore ?? prismaPushStore;
 }
 
-function vapidConfigured(): boolean {
+/** True when the server can send push alerts (both VAPID keys are set). */
+export function vapidConfigured(): boolean {
   return Boolean(
     process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY,
   );

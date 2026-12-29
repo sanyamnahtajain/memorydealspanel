@@ -27,7 +27,8 @@ import { CardModelAdd } from "@/components/storefront/allocation/CardModelAdd";
 import { VariantQuickSheet } from "@/components/storefront/VariantQuickSheet";
 import { ProductCard } from "@/components/storefront/product/ProductCard";
 import type { ListingItem } from "./types";
-import { canQuickAdd } from "./product-display";
+import { canQuickAdd, showsOutOfStock } from "./product-display";
+import { StatusChip } from "@/components/common/StatusChip";
 import { useEntranceInitial } from "@/components/motion/useEntrance";
 
 interface ProductGridViewProps {
@@ -152,6 +153,9 @@ function GridCard({
               packMultiple={product.packMultiple}
             />
           )
+        ) : showsOutOfStock(product) ? (
+          // Said plainly instead of a silently missing ADD button.
+          <StatusChip variant="outOfStock" className="h-8 px-2.5 text-xs" />
         ) : null
       }
       // Variant products can't one-tap quick-add (a variant must be picked

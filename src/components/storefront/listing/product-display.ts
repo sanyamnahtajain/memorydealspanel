@@ -61,6 +61,15 @@ export function canQuickAdd(
   );
 }
 
+/**
+ * A simple product that can't be ordered because it's out of stock: the card
+ * says so instead of just leaving out the ADD button. Variant products keep
+ * their size picker (one size may still be in stock).
+ */
+export function showsOutOfStock(product: Pick<PublicProduct, "stockStatus" | "hasVariants">): boolean {
+  return product.stockStatus === "OUT_OF_STOCK" && !product.hasVariants;
+}
+
 /** Maps a stock status to the StatusChip variant that renders it. */
 export function stockChipVariant(status: StockStatus): StatusChipVariant {
   switch (status) {

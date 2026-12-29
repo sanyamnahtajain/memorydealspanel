@@ -130,8 +130,11 @@ export function DiscoveryFilters({
   return (
     <div className="flex flex-col gap-5 md:flex-row md:items-start md:gap-6">
       {/* Desktop rail */}
+      {/* Phone vs desktop is decided by CSS breakpoints, not JS: the server
+          can't know the screen, and swapping layouts after hydration made the
+          results jump (CLS ~0.7 on phones). */}
       {!isMobile ? (
-        <aside className="w-64 shrink-0" aria-label="Product filters">
+        <aside className="hidden w-64 shrink-0 md:block" aria-label="Product filters">
           <div className="sticky top-20">
             <div className="mb-1 flex items-center justify-between px-1">
               <h2 className="text-sm font-semibold text-foreground">Filters</h2>
@@ -159,13 +162,13 @@ export function DiscoveryFilters({
             {/* The parent places the phone trigger + chips (inside the
                 listing's sticky pill bar); desktop keeps the chip row here. */}
             {!isMobile ? (
-              <div className="mb-3 flex flex-wrap items-center gap-2 empty:hidden">
+              <div className="mb-3 hidden flex-wrap items-center gap-2 empty:hidden md:flex">
                 {chips}
               </div>
             ) : null}
             {children({
-              filterSlot: isMobile ? (
-                <>
+              filterSlot: (
+                <div className="contents md:hidden">
                   <MobileFilterTrigger
                     facets={facets}
                     api={api}
@@ -174,21 +177,21 @@ export function DiscoveryFilters({
                   <div className="flex shrink-0 items-center gap-2 [&>div]:flex-nowrap">
                     {chips}
                   </div>
-                </>
-              ) : null,
+                </div>
+              ),
             })}
           </>
         ) : (
           <>
             {/* Mobile trigger + chips row */}
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              {isMobile ? (
+              <div className="contents md:hidden">
                 <MobileFilterTrigger
                   facets={facets}
                   api={api}
                   resultCount={resultCount}
                 />
-              ) : null}
+              </div>
               {chips}
             </div>
             {children}
@@ -214,7 +217,7 @@ function MobileFilterTrigger({
         render={
           <button
             type="button"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-[13px] font-medium text-foreground outline-none transition-[background-color,border-color,transform] hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.97] md:h-9 md:px-3.5 md:text-sm"
+            className="hit-44 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-[13px] font-medium text-foreground outline-none transition-[background-color,border-color,transform] hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.97] md:h-9 md:px-3.5 md:text-sm"
           >
             <SlidersHorizontal className="size-3.5" aria-hidden />
             Filters

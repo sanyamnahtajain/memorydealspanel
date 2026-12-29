@@ -47,6 +47,8 @@ export interface AccountLinksPanelProps {
    * than no row at all.
    */
   hasBusinessSection: boolean;
+  /** The alerts card exists only when the server can send alerts. */
+  hasAlertsSection?: boolean;
 }
 
 interface Tile {
@@ -71,6 +73,7 @@ export function AccountLinksPanel({
   savedCount,
   canOrder,
   hasBusinessSection,
+  hasAlertsSection = true,
 }: AccountLinksPanelProps) {
   const tiles: Tile[] = [
     ...(canOrder
@@ -102,12 +105,16 @@ export function AccountLinksPanel({
 
   // Hash links land on sections of THIS page (see the ids in page.tsx).
   const settingsRows: Row[] = [
-    {
-      href: "#account-alerts",
-      label: "Alerts",
-      description: "Choose what we tell you about",
-      icon: BellRing,
-    },
+    ...(hasAlertsSection
+      ? [
+          {
+            href: "#account-alerts",
+            label: "Alerts",
+            description: "Choose what we tell you about",
+            icon: BellRing,
+          },
+        ]
+      : []),
     ...(hasBusinessSection
       ? [
           {
