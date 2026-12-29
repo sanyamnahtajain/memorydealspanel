@@ -407,3 +407,62 @@ describe("renderOrderPdf", () => {
     }
   });
 });
+
+describe("order PDF: every order and customer detail (owner, 29 Dec)", () => {
+  it("prints contact person, time, site, SKUs and the delivery block", async () => {
+    const t = pdfText(
+      await renderOrderPdf({
+        ...DATA,
+        placedAt: new Date("2026-12-29T10:12:00Z"), // 3:42 pm IST
+        partyContact: "Imran Khan",
+        partyGstin: "06AABCU9603R1ZX",
+        siteName: "Faridabad",
+        statusLabel: "Placed",
+        partyAddress: [
+          "Deliver to: Khan Mobile Store",
+          "Shop 4, Sector 15 Market",
+          "Landmark: Near Axis Bank",
+          "Faridabad, Haryana - 121007",
+          "Mobile: 9811112222, 9811113333",
+          "Courier: Shree Maruti",
+        ],
+        lines: [
+          { name: "TEMPERED", sku: "TG-SUPERX-6G", qty: 10, ratePaise: 5000, amountPaise: 50000 },
+          ...DATA.lines.slice(1),
+        ],
+      }),
+    );
+    for (const want of [
+      "Khan Communication",
+      "Contact: Imran Khan",
+      "9876543210",
+      "Deliver to: Khan Mobile Store",
+      "Shop 4, Sector 15 Market",
+      "Landmark: Near Axis Bank",
+      "Faridabad, Haryana - 121007",
+      "Mobile: 9811112222, 9811113333",
+      "Courier: Shree Maruti",
+      "06AABCU9603R1ZX",
+      "29-12-2026",
+      "3:42 pm",
+      "Placed",
+      "Faridabad",
+      "SKU: TG-SUPERX-6G",
+    ]) {
+      expect(t, want).toContain(want);
+    }
+  });
+
+  it("does not repeat the contact when it is the shop name, and prints the bare city for an old order", async () => {
+    const t = pdfText(await renderOrderPdf({ ...DATA, partyContact: "Khan Communication", partyCity: "Hardoi", partyAddress: null }));
+    expect(t).not.toContain("Contact:");
+    expect(t).toContain("Hardoi");
+    expect(t).not.toContain("Site");
+  });
+
+  it("dates the bill in India time even on a UTC server (an order at 12:30 am IST)", async () => {
+    const t = pdfText(await renderOrderPdf({ ...DATA, placedAt: new Date("2026-12-28T19:00:00Z") }));
+    expect(t).toContain("29-12-2026");
+    expect(t).toContain("12:30 am");
+  });
+});

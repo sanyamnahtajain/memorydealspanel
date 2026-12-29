@@ -122,6 +122,8 @@ export interface OrderPdfLine {
   breakdown?: { modelName: string; qty: number }[];
   /** Customer requirement note, shown (wrapped, muted) under the item line. */
   note?: string;
+  /** Product / variant SKU, shown (muted) under the name so staff pick the right one. */
+  sku?: string;
 }
 
 /** One customer requirement (note + photo bytes) appended after the bill. */
@@ -155,7 +157,11 @@ export interface OrderPdfData {
   /** Placed-at date, rendered dd-mm-yyyy. */
   placedAt: Date;
   partyName: string;
+  /** Contact person, printed when it differs from the shop name. */
+  partyContact?: string | null;
   partyPhone: string | null;
+  /** Site the order was placed on, when it is not the main site (e.g. "Faridabad"). */
+  siteName?: string | null;
   /** Buyer's GSTIN — a bill without it is incomplete for a GST-registered shop. */
   partyGstin?: string | null;
   /** Buyer's city, for the delivery/party block. */
@@ -258,10 +264,24 @@ function money(paise: number): string {
   return rupees.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+/** India time (IST, no daylight saving) — the server runs on UTC. */
+function ist(d: Date): Date {
+  return new Date(d.getTime() + 5.5 * 3600 * 1000);
+}
+
 function ddmmyyyy(d: Date): string {
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  return `${dd}-${mm}-${d.getFullYear()}`;
+  const t = ist(d);
+  const dd = String(t.getUTCDate()).padStart(2, "0");
+  const mm = String(t.getUTCMonth() + 1).padStart(2, "0");
+  return `${dd}-${mm}-${t.getUTCFullYear()}`;
+}
+
+/** "3:42 pm" in India time. */
+function hhmm(d: Date): string {
+  const t = ist(d);
+  const h = t.getUTCHours();
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${String(t.getUTCMinutes()).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
 }
 
 /** "600" bps → "6"; "1250" → "12.5" (for the "Dealer discount 6%" row). */
@@ -434,61 +454,56 @@ export async function renderOrderPdf(
       y -= 12;
       hline(y);
       y -= 15;
-      // Party / bill meta block.
-      text("Party Details :", M + 2, 9.5, bold);
-      text(`${metaLabel}  :  ${billNumber}`, M + W / 2, 9.5, bold, INK, "left", 0);
-      y -= 13;
-      text(data.partyName, M + 2, 10, helv);
-      text(`Date      :  ${ddmmyyyy(data.placedAt)}`, M + W / 2, 9.5, helv, INK, "left", 0);
-      if (data.partyPhone) {
-        y -= 12;
-        text(data.partyPhone, M + 2, 9, helv, MUTED);
-      }
-      if (data.partyAddress && data.partyAddress.length > 0) {
-        for (const line of data.partyAddress) {
-          for (const part of wrapToWidth(line, helv, 9, W / 2 - 10)) {
-            y -= 12;
-            text(part, M + 2, 9, helv, MUTED);
-          }
+      // Party / bill meta block: two independent columns from the same top —
+      // the buyer on the left, the bill facts on the right — so adding a fact
+      // on one side never shifts the other.
+      const top = y;
+      const leftLines: { s: string; size: number; font: PDFFont; color: typeof INK }[] = [
+        { s: "Party Details :", size: 9.5, font: bold, color: INK },
+        ...wrapToWidth(data.partyName, helv, 10, W / 2 - 10).map((l) => ({ s: l, size: 10, font: helv, color: INK })),
+      ];
+      const leftMuted = (line: string) => {
+        for (const part of wrapToWidth(line, helv, 9, W / 2 - 10)) {
+          leftLines.push({ s: part, size: 9, font: helv, color: MUTED });
         }
+      };
+      if (data.partyContact && data.partyContact.trim().toLowerCase() !== data.partyName.trim().toLowerCase()) {
+        leftMuted(`Contact: ${data.partyContact.trim()}`);
+      }
+      if (data.partyPhone) leftMuted(data.partyPhone);
+      if (data.partyAddress && data.partyAddress.length > 0) {
+        for (const line of data.partyAddress) leftMuted(line);
       } else if (data.partyCity) {
-        y -= 12;
-        text(data.partyCity, M + 2, 9, helv, MUTED);
+        leftMuted(data.partyCity);
       }
-      if (data.partyGstin) {
-        y -= 12;
-        text(`GSTIN  :  ${data.partyGstin}`, M + 2, 9, helv, MUTED);
-      }
-      if (data.statusLabel) {
-        y -= 12;
-        text(
-          `Status    :  ${data.statusLabel}`,
-          M + W / 2,
-          9.5,
-          helv,
-          INK,
-          "left",
-          0,
-        );
-      }
-      if (data.revisionLabel) {
-        // An edited order's print must say so — a copy from before the edit
-        // and a copy from after look identical otherwise.
-        y -= 12;
-        text(
-          `Note      :  ${data.revisionLabel} after placement`,
-          M + W / 2,
-          9.5,
-          helv,
-          INK,
-          "left",
-          0,
-        );
-      }
-      if (group) {
-        y -= 12;
-        text(`Group     :  ${group}`, M + W / 2, 9.5, helv, INK, "left", 0);
-      }
+      if (data.partyGstin) leftMuted(`GSTIN  :  ${data.partyGstin}`);
+
+      const rightLines: { s: string; font: PDFFont }[] = [
+        { s: `${metaLabel}  :  ${billNumber}`, font: bold },
+        { s: `Date      :  ${ddmmyyyy(data.placedAt)}`, font: helv },
+        { s: `Time      :  ${hhmm(data.placedAt)}`, font: helv },
+      ];
+      if (data.statusLabel) rightLines.push({ s: `Status    :  ${data.statusLabel}`, font: helv });
+      // A site order must say which site: its rates are that site's rates.
+      if (data.siteName) rightLines.push({ s: `Site        :  ${data.siteName}`, font: helv });
+      // An edited order's print must say so — a copy from before the edit
+      // and a copy from after look identical otherwise.
+      if (data.revisionLabel) rightLines.push({ s: `Note      :  ${data.revisionLabel} after placement`, font: helv });
+      if (group) rightLines.push({ s: `Group     :  ${group}`, font: helv });
+
+      let ly = top;
+      leftLines.forEach((l, i) => {
+        if (i > 0) ly -= i === 1 ? 13 : 12;
+        y = ly;
+        text(l.s, M + 2, l.size, l.font, l.color);
+      });
+      let ry = top;
+      rightLines.forEach((l, i) => {
+        if (i > 0) ry -= i === 1 ? 13 : 12;
+        y = ry;
+        text(l.s, M + W / 2, 9.5, l.font, INK, "left", 0);
+      });
+      y = Math.min(ly, ry);
       y -= 10;
       hline(y);
       y -= 15;
@@ -510,8 +525,9 @@ export async function renderOrderPdf(
       // and the customer's requirement note prints (muted) right under it, so
       // it's always on the bill instead of only in the photo appendix.
       const nameLines = wrapToWidth(line.name, helv, 9, descCol.w - 8);
+      const skuLines = line.sku ? wrapToWidth(`SKU: ${line.sku}`, helv, 7.5, descCol.w - 8) : [];
       const noteLines = line.note ? wrapToWidth(line.note, helv, 8, descCol.w - 12) : [];
-      const rowHeight = nameLines.length * 12 + noteLines.length * 10;
+      const rowHeight = nameLines.length * 12 + skuLines.length * 9 + noteLines.length * 10;
 
       // Page-break when this whole (possibly tall) row wouldn't clear the bottom.
       if (y - rowHeight < M + 40) {
@@ -545,6 +561,10 @@ export async function renderOrderPdf(
       for (const nl of nameLines) {
         text(nl, descX + 4, 9, helv, INK, "left", descCol.w - 8);
         y -= 12;
+      }
+      for (const sl of skuLines) {
+        text(sl, descX + 4, 7.5, helv, MUTED, "left", descCol.w - 8);
+        y -= 9;
       }
       for (const nl of noteLines) {
         text(nl, descX + 8, 8, helv, MUTED, "left", descCol.w - 12);
@@ -1019,6 +1039,7 @@ export async function buildOrderPdf(
   const items = (order.items as unknown as OrderItemSnapshot[]) ?? [];
   const lines: OrderPdfLine[] = items.map((it) => ({
     name: it.variantLabel ? `${it.name} — ${it.variantLabel}` : it.name,
+    ...(typeof it.sku === "string" && it.sku.trim() !== "" ? { sku: it.sku.trim() } : {}),
     qty: it.quantity,
     ratePaise: it.unitPricePaise,
     amountPaise: it.lineTotalPaise,
@@ -1095,16 +1116,37 @@ export async function buildOrderPdf(
   // every surface shares; a pre-charge order reads 0 delivery and is unchanged.
   const deliveryChargePaise = frozenDeliveryChargePaise(order.deliveryChargePaise);
 
+  // The site the order was placed on (its rates are that site's rates).
+  const site = order.gatewayId
+    ? await prisma.gateway
+        .findUnique({ where: { id: order.gatewayId }, select: { name: true } })
+        .catch(() => null)
+    : null;
+  const ownShipping = parseStoredShipping(order.shippingDetails);
+  const partyName = order.customer.businessName || order.customer.contactName;
+  // A delivery to another name/shop than the account's: say who receives it.
+  const deliverTo = ownShipping
+    ? [ownShipping.shopName, ownShipping.customerName]
+        .map((v) => v.trim())
+        .filter(Boolean)
+        .filter((v) => ![partyName, order.customer.contactName].some((k) => (k ?? "").trim().toLowerCase() === v.toLowerCase()))
+    : [];
+  const address =
+    partyAddressLines(ownShipping, order.customer.phone ?? null) ??
+    savedAddressLines(parseStoredShipping(order.customer.shippingDetails));
+
   const bytes = await renderOrderPdf({
     orderNumber: order.orderNumber,
     placedAt: order.placedAt,
-    partyName: order.customer.businessName || order.customer.contactName,
+    partyName,
+    partyContact: order.customer.contactName ?? null,
     partyPhone: order.customer.phone ?? null,
     partyGstin: order.customer.gstNumber ?? null,
     partyCity: order.customer.city ?? null,
-    partyAddress:
-      partyAddressLines(parseStoredShipping(order.shippingDetails), order.customer.phone ?? null) ??
-      savedAddressLines(parseStoredShipping(order.customer.shippingDetails)),
+    partyAddress: address
+      ? [...(deliverTo.length ? [`Deliver to: ${deliverTo.join(", ")}`] : []), ...address]
+      : null,
+    siteName: site?.name ?? null,
     statusLabel: ORDER_STATUS_LABEL[order.status] ?? order.status,
     revisionLabel: revisionLabel(order.version),
     // The customer's own note on the order. `adminNote` is deliberately NOT
