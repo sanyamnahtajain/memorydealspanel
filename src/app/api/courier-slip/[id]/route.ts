@@ -5,9 +5,10 @@ import { isAdmin } from "@/server/types/viewer";
 import { orderInScope } from "@/server/auth/gateway-scope";
 import { objectIdSchema } from "@/lib/schemas/shared";
 import { buildCourierSlip, parseCourierSlipSize } from "@/server/services/courier-slip";
+import { getShippingSettings } from "@/server/services/store-settings";
 
 /**
- * GET /api/courier-slip/[id]?size=label|A4 — the courier slip PDF for one
+ * GET /api/courier-slip/[id]?size=A5|A4|label — the courier slip PDF for one
  * order (src/server/services/courier-slip.ts). ADMIN-ONLY, and a team member
  * limited to one site only gets slips for that site's orders.
  * Opens inline so the browser's print dialog is one tap away.
@@ -30,7 +31,9 @@ export async function GET(
     return NextResponse.json({ ok: false, error: "Order not found." }, { status: 404 });
   }
 
-  const size = parseCourierSlipSize(request.nextUrl.searchParams.get("size"));
+  // No size in the link → the store's paper (Settings › Courier details).
+  const raw = request.nextUrl.searchParams.get("size");
+  const size = parseCourierSlipSize(raw, raw ? "label" : (await getShippingSettings()).slipSize);
   try {
     const result = await buildCourierSlip(parsed.data, size);
     if (!result) {

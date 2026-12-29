@@ -164,10 +164,12 @@ export default async function AdminOrderDetailPage({
   };
 
   // Delivery details: the team can add or fix them (needs Edit customers).
+  // The settings also give the courier slip's paper (Print slip's default).
+  const shippingSettings = await getShippingSettings();
   let editor: ReactNode = null;
   if (await can(viewer, PERMISSIONS.CUSTOMERS_EDIT)) {
     const [{ couriers }, shop] = await Promise.all([
-      getShippingSettings(),
+      Promise.resolve(shippingSettings),
       detail.customer
         ? prisma.customer.findUnique({ where: { id: detail.customer.id }, select: { shippingDetails: true } })
         : Promise.resolve(null),
@@ -202,7 +204,12 @@ export default async function AdminOrderDetailPage({
           actions={<OrderPdfDownloadButton orderId={order.id} />}
         />
         {detail.shipping ? (
-          <OrderShippingCard orderId={order.id} shipping={detail.shipping} action={editor} />
+          <OrderShippingCard
+            orderId={order.id}
+            shipping={detail.shipping}
+            action={editor}
+            slipSize={shippingSettings.slipSize}
+          />
         ) : (
           <section className="flex flex-col gap-3 rounded-xl border border-dashed bg-card p-4 sm:flex-row sm:items-center">
             <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">

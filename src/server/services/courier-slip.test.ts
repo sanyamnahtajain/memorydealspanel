@@ -1,7 +1,15 @@
 import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
-import { courierSlipFields, renderCourierSlip, slipDateTime, slipFitScale, type CourierSlipData } from "./courier-slip";
+import {
+  courierSlipFields,
+  parseCourierSlipSize,
+  renderCourierSlip,
+  slipDateTime,
+  slipFitScale,
+  type CourierSlipData,
+} from "./courier-slip";
+import { PDFDocument } from "pdf-lib";
 
 /** PDF text for assertions (same approach as order-pdf.test.ts: /Length-located streams, hex glyphs). */
 function pdfText(bytes: Uint8Array): string {
@@ -209,5 +217,37 @@ describe("courierSlipFields: one field list for the PDF and the printable page",
     expect(f.note).toBeNull();
     expect(f.from).toBeNull();
     expect(f.siteName).toBeNull();
+  });
+});
+
+describe("A5 slips (team's HP LaserJet, 29 Dec) and paper sizes", () => {
+  it("reads a size from the link, else the store's default", () => {
+    expect(parseCourierSlipSize("A5")).toBe("A5");
+    expect(parseCourierSlipSize("A4")).toBe("A4");
+    expect(parseCourierSlipSize("label")).toBe("label");
+    expect(parseCourierSlipSize(null, "A5")).toBe("A5");
+    expect(parseCourierSlipSize("junk", "A4")).toBe("A4");
+    expect(parseCourierSlipSize(undefined)).toBe("label");
+  });
+
+  it("prints an A5 page (148 x 210 mm) with every detail", async () => {
+    const bytes = await renderCourierSlip(FULL, "A5");
+    const doc = await PDFDocument.load(bytes);
+    const { width, height } = doc.getPage(0).getSize();
+    expect(Math.round((width * 25.4) / 72)).toBe(148);
+    expect(Math.round((height * 25.4) / 72)).toBe(210);
+    const t = pdfText(bytes);
+    for (const want of ["MD-TEST01", "Sharma Mobile Point", "121007", "9811112222", "Shree Maruti", "FARIDABAD"]) {
+      expect(t).toContain(want);
+    }
+  });
+
+  it("grows a short slip to fill an A5 sheet and shrinks a long one", async () => {
+    const short = { ...FULL, accountContact: null, accountPhone: null, orderNote: null, handledBy: null, gstNumber: null };
+    expect(await slipFitScale(short, "A5")).toBeGreaterThan(1);
+    const long = { ...FULL, orderNote: "Please call before dispatch. ".repeat(40) };
+    const fit = await slipFitScale(long, "A5");
+    expect(fit).toBeLessThan(await slipFitScale(short, "A5"));
+    expect(fit).toBeGreaterThanOrEqual(0.55);
   });
 });

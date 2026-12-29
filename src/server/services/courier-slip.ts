@@ -7,8 +7,10 @@ import { getShippingSettings } from "@/server/services/store-settings";
 import {
   courierLabel,
   parseStoredShipping,
+  SLIP_PAPER_SIZES,
   type ShippingDetails,
   type ShippingSettings,
+  type SlipPaperSize,
 } from "@/lib/shipping";
 
 /**
@@ -31,23 +33,37 @@ import {
  * address or note would run past the bottom, the whole slip is drawn again a
  * size smaller (never clipped).
  *
- * Sizes: "label" = 4 × 6 inch (thermal label printers), "A4" = the slip at the
- * top of an A4 sheet with a cut line (ordinary printers). Helvetica/WinAnsi
+ * Sizes: "label" = 4 × 6 inch (thermal label printers), "A5" = a full A5
+ * sheet (the team's HP LaserJet, 29 Dec — the default, set in Settings ›
+ * Courier details), "A4" = the slip at the top of an A4 sheet with a cut line.
+ * Label and A5 are scaled UP to fill their page when the address is short and
+ * down when it is long; A4 only shrinks. Helvetica/WinAnsi
  * only — characters it cannot draw (e.g. Devanagari) print as "?" rather than
  * failing the whole slip.
  */
 
-export type CourierSlipSize = "label" | "A4";
+export type CourierSlipSize = SlipPaperSize;
 
-export function parseCourierSlipSize(raw: string | null | undefined): CourierSlipSize {
-  return raw === "A4" ? "A4" : "label";
+/** A size from the URL; anything else is the store's default (or `fallback`). */
+export function parseCourierSlipSize(
+  raw: string | null | undefined,
+  fallback: CourierSlipSize = "label",
+): CourierSlipSize {
+  return (SLIP_PAPER_SIZES as readonly string[]).includes(raw ?? "") ? (raw as CourierSlipSize) : fallback;
 }
 
 const INCH = 72;
+const MM = 72 / 25.4;
 const PAGE: Record<CourierSlipSize, [number, number]> = {
   label: [4 * INCH, 6 * INCH],
+  A5: [148 * MM, 210 * MM],
   A4: [595.28, 841.89],
 };
+/** Page margin, and the text size the fit search starts from, per paper. */
+const MARGIN: Record<CourierSlipSize, number> = { label: 14, A5: 22, A4: 36 };
+const BASE_SCALE: Record<CourierSlipSize, number> = { label: 1, A5: 1.3, A4: 1.15 };
+/** Full-page slips (label, A5) grow to fill the sheet; A4's slip only shrinks. */
+const MAX_FIT: Record<CourierSlipSize, number> = { label: 1.5, A5: 1.5, A4: 1 };
 
 export interface CourierSlipData {
   orderNumber: string;
@@ -210,11 +226,13 @@ export function courierSlipFields(data: CourierSlipData): CourierSlipFields {
 const MIN_FIT = 0.55;
 
 /**
- * The text size (1 = normal) at which the whole slip fits its page: shrunk in
- * small steps for a very long address or note, never below MIN_FIT.
+ * The text size (1 = the paper's normal) at which the slip best fills its
+ * page: the largest step from MAX_FIT down that still fits — so a short
+ * address prints big on a label or A5 sheet, and a very long address or note
+ * shrinks (never below MIN_FIT) instead of running off the page.
  */
 export async function slipFitScale(data: CourierSlipData, size: CourierSlipSize = "label"): Promise<number> {
-  let fit = 1;
+  let fit = MAX_FIT[size];
   for (; fit > MIN_FIT; fit = Math.round((fit - 0.05) * 100) / 100) {
     const probe = await PDFDocument.create();
     if ((await drawSlip(probe, data, size, fit)).fits) return fit;
@@ -244,12 +262,13 @@ async function drawSlip(
   const grey = rgb(0.35, 0.35, 0.35);
 
   // The slip box: the whole label, or a 4x6-ish box at the top of A4.
-  const margin = size === "label" ? 14 : 36;
-  const boxW = size === "label" ? pw - margin * 2 : Math.min(pw - margin * 2, 5.5 * INCH);
+  const margin = MARGIN[size];
+  const fullPage = size !== "A4";
+  const boxW = fullPage ? pw - margin * 2 : Math.min(pw - margin * 2, 5.5 * INCH);
   const boxTop = ph - margin;
   const left = margin + 10;
   const width = boxW - 20;
-  const scale = (size === "label" ? 1 : 1.15) * fit;
+  const scale = BASE_SCALE[size] * fit;
   let y = boxTop - 18 * scale;
 
   const text = (s: string, x: number, sz: number, font: PDFFont = regular, color = ink) => {
@@ -354,7 +373,8 @@ async function drawSlip(
 
   // Box border (and a dashed cut line under it on A4).
   const fits = y - 6 >= margin;
-  const boxBottom = Math.max(margin, y - 6);
+  // Label and A5 are the whole sheet: the border runs to the page margin.
+  const boxBottom = fullPage ? margin : Math.max(margin, y - 6);
   page.drawRectangle({
     x: margin,
     y: boxBottom,

@@ -14,6 +14,8 @@ import {
   MAX_COURIERS,
   OTHER_COURIER,
   REQUIRED_FIELD_LABELS,
+  SLIP_PAPER_LABELS,
+  SLIP_PAPER_SIZES,
   type ShippingRequired,
   type ShippingSettings,
 } from "@/lib/shipping";
@@ -202,6 +204,32 @@ export function ShippingSettingsForm({ initial }: { initial: ShippingSettings })
           />
         </div>
         <p className="text-xs text-muted-foreground">Leave empty to print the slip without a sender block.</p>
+      </fieldset>
+
+      <fieldset className="space-y-2 rounded-lg border p-3">
+        <legend className="px-1 text-sm font-medium">Slip paper size</legend>
+        <p className="text-xs text-muted-foreground">
+          What &quot;Print slip&quot; on an order prints on. The other sizes stay one tap away on the order.
+        </p>
+        <div role="radiogroup" aria-label="Slip paper size" className="grid grid-cols-3 gap-2">
+          {SLIP_PAPER_SIZES.map((sz) => {
+            const on = value.slipSize === sz;
+            return (
+              <button
+                key={sz}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => set("slipSize", sz)}
+                className={`min-h-11 rounded-lg border px-2 text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  on ? "border-primary bg-primary/10 text-primary" : "bg-background hover:bg-muted"
+                }`}
+              >
+                {SLIP_PAPER_LABELS[sz]}
+              </button>
+            );
+          })}
+        </div>
       </fieldset>
 
       <div className="flex justify-end">

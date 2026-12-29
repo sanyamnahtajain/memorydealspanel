@@ -7,9 +7,12 @@ import { Copy, Download, Printer, Share2, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   courierLabel,
+  SLIP_PAPER_LABELS,
+  SLIP_PAPER_SIZES,
   shippingAddressLines,
   shippingAsText,
   type ShippingDetails,
+  type SlipPaperSize,
 } from "@/lib/shipping";
 
 /**
@@ -41,12 +44,16 @@ export function OrderShippingCard({
   orderId,
   shipping,
   action,
+  slipSize = "A5",
 }: {
   orderId: string;
   shipping: ShippingDetails;
   /** e.g. the team's Edit button (OrderShippingEditor). */
   action?: React.ReactNode;
+  /** The store's slip paper (Settings › Courier details): what Print slip uses. */
+  slipSize?: SlipPaperSize;
 }) {
+  const otherSizes = SLIP_PAPER_SIZES.filter((s) => s !== slipSize);
   // Sharing files needs the Web Share API with file support (Android Chrome,
   // iOS Safari). Read as an external value so the server render (false) and
   // the first client render match, then it switches on where supported.
@@ -56,7 +63,7 @@ export function OrderShippingCard({
   async function share() {
     setSharing(true);
     try {
-      const res = await fetch(`/api/courier-slip/${orderId}?size=label`, { cache: "no-store" });
+      const res = await fetch(`/api/courier-slip/${orderId}?size=${slipSize}`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
       const blob = await res.blob();
       const file = new File([blob], `courier-slip-${orderId}.pdf`, { type: "application/pdf" });
@@ -99,17 +106,18 @@ export function OrderShippingCard({
           <Button variant="outline" size="sm" onClick={copy}>
             <Copy className="size-4" /> Copy
           </Button>
-          <Button size="sm" className="min-h-11 sm:min-h-8" render={<a href={`/admin/orders/${orderId}/slip?size=label`} target="_self" />}>
+          <Button
+            size="sm"
+            className="min-h-11 sm:min-h-8"
+            render={<a href={`/admin/orders/${orderId}/slip?size=${slipSize}`} target="_self" />}
+          >
             <Printer className="size-4" /> Print slip
-          </Button>
-          <Button variant="ghost" size="sm" className="min-h-11 sm:min-h-8" render={<a href={`/admin/orders/${orderId}/slip?size=A4`} target="_self" />}>
-            On A4
           </Button>
           <Button
             variant="outline"
             size="sm"
             className="min-h-11 sm:min-h-8"
-            render={<a href={`/api/courier-slip/${orderId}?size=label`} download={`courier-slip-${orderId}.pdf`} />}
+            render={<a href={`/api/courier-slip/${orderId}?size=${slipSize}`} download={`courier-slip-${orderId}.pdf`} />}
           >
             <Download className="size-4" /> PDF
           </Button>
@@ -120,6 +128,17 @@ export function OrderShippingCard({
           ) : null}
         </div>
       </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        Prints on {SLIP_PAPER_LABELS[slipSize]}. Other paper:{" "}
+        {otherSizes.map((s, i) => (
+          <React.Fragment key={s}>
+            {i > 0 ? " · " : null}
+            <a className="font-medium text-primary underline-offset-4 hover:underline" href={`/admin/orders/${orderId}/slip?size=${s}`}>
+              {SLIP_PAPER_LABELS[s]}
+            </a>
+          </React.Fragment>
+        ))}
+      </p>
       <div className="mt-3 grid gap-1 text-sm sm:grid-cols-2 sm:gap-x-6">
         <div className="min-w-0">
           <p className="font-medium">{shipping.shopName}</p>

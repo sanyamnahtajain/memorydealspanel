@@ -44,7 +44,22 @@ export interface ShippingSettings {
    * choice, so each is a switch in Settings › Courier details.
    */
   required: ShippingRequired;
+  /**
+   * Paper the courier slip is printed on by default (team, 29 Dec: HP LaserJet
+   * on A5 sheets). "label" = 4×6 inch thermal label.
+   */
+  slipSize: SlipPaperSize;
 }
+
+/** Courier slip paper sizes. */
+export type SlipPaperSize = "A5" | "A4" | "label";
+export const SLIP_PAPER_SIZES: readonly SlipPaperSize[] = ["A5", "A4", "label"];
+export const SLIP_PAPER_LABELS: Record<SlipPaperSize, string> = {
+  A5: "A5 sheet",
+  A4: "A4 sheet",
+  label: "4×6 label",
+};
+export const DEFAULT_SLIP_SIZE: SlipPaperSize = "A5";
 
 /** The delivery fields whose "required" is an admin switch. */
 // A type (not an interface) so it stays assignable to Prisma's JSON input.
@@ -78,6 +93,7 @@ export const DEFAULT_SHIPPING_SETTINGS: ShippingSettings = {
   senderAddress: "",
   senderPhone: "",
   required: { ...DEFAULT_SHIPPING_REQUIRED },
+  slipSize: DEFAULT_SLIP_SIZE,
 };
 
 const cleanLine = (max: number) =>
@@ -114,6 +130,8 @@ export const shippingSettingsSchema = z.object({
     })
     .optional()
     .transform((r): ShippingRequired => ({ ...DEFAULT_SHIPPING_REQUIRED, ...(r ?? {}) })),
+  // Missing in settings saved before the A5 option → A5 (the team's paper).
+  slipSize: z.enum(["A5", "A4", "label"]).optional().transform((v): SlipPaperSize => v ?? DEFAULT_SLIP_SIZE),
 });
 
 /** Stored JSON → settings. Anything malformed falls back to the defaults. */

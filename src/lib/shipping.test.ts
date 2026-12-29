@@ -136,6 +136,17 @@ describe("required fields (Neeraj, 29 Dec: everything mandatory, a star on each)
   });
 });
 
+describe("slip paper size setting", () => {
+  it("defaults to A5 (also for settings saved before the option) and keeps a chosen size", () => {
+    const old = { enabled: true, couriers: ["DTDC"], chargeNote: "", senderName: "", senderAddress: "", senderPhone: "" };
+    expect(DEFAULT_SHIPPING_SETTINGS.slipSize).toBe("A5");
+    expect(parseShippingSettings(old).slipSize).toBe("A5");
+    expect(parseShippingSettings({ ...old, slipSize: "label" }).slipSize).toBe("label");
+    expect(parseShippingSettings({ ...old, slipSize: "A4" }).slipSize).toBe("A4");
+    expect(shippingSettingsSchema.safeParse({ ...old, slipSize: "A3" }).success).toBe(false);
+  });
+});
+
 describe("settings", () => {
   it("falls back to defaults (step off) for missing or broken data", () => {
     expect(parseShippingSettings(null)).toEqual(DEFAULT_SHIPPING_SETTINGS);

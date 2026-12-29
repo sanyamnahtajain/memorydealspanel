@@ -12,10 +12,13 @@ import {
   parseCourierSlipSize,
   type SlipFieldStyle,
 } from "@/server/services/courier-slip";
+import { getShippingSettings } from "@/server/services/store-settings";
 import { SlipPrintActions } from "./SlipPrintActions";
+import { SLIP_GEOMETRY } from "./slip-geometry";
 
 /**
- * Printable courier slip — /admin/orders/[id]/slip?size=label|A4.
+ * Printable courier slip — /admin/orders/[id]/slip?size=A5|A4|label (no size:
+ * the store's paper from Settings › Courier details, A5 by default).
  *
  * Team, 29 Dec (Neeraj's video): in the installed admin app on Android the
  * slip PDF opened in a viewer with NO print option (back → ⋮ → Open in Chrome
@@ -53,8 +56,12 @@ export default async function CourierSlipPrintPage({
   const parsed = objectIdSchema.safeParse(id);
   if (!parsed.success || !(await orderInScope(viewer, parsed.data))) notFound();
 
-  const size = parseCourierSlipSize((await searchParams).size);
-  const data = await loadCourierSlipData(parsed.data);
+  const [{ size: rawSize }, data, settings] = await Promise.all([
+    searchParams,
+    loadCourierSlipData(parsed.data),
+    getShippingSettings(),
+  ]);
+  const size = parseCourierSlipSize(rawSize, settings.slipSize);
   const backHref = `/admin/orders/${parsed.data}`;
 
   if (!data) {
@@ -72,16 +79,17 @@ export default async function CourierSlipPrintPage({
   }
 
   const f = courierSlipFields(data);
-  const label = size === "label";
+  const g = SLIP_GEOMETRY[size];
 
   return (
     <main className="slip-page">
       <style>{`
-        @page { size: ${label ? "4in 6in" : "A4"}; margin: ${label ? "0.12in" : "0.5in"}; }
+        @page { size: ${g.page}; margin: ${g.margin}; }
         .slip-page { min-height: 100dvh; background: #f3f3f3; padding: 16px 12px 32px; color: #000; }
         .slip {
           box-sizing: border-box; margin: 0 auto; background: #fff; color: #000;
-          border: 1.5px solid #000; width: 100%; max-width: ${label ? "4in" : "5.5in"};
+          border: 1.5px solid #000; width: 100%; max-width: ${g.contentW}px;
+          display: flex; flex-direction: column;
           font-family: Helvetica, Arial, sans-serif; line-height: 1.25;
           -webkit-print-color-adjust: exact; print-color-adjust: exact;
         }
@@ -91,6 +99,7 @@ export default async function CourierSlipPrintPage({
         .slip-band .site { margin-left: auto; font-weight: 700; font-size: 12px; }
         .slip-sec { padding: 8px 10px; border-bottom: 1px solid #000; }
         .slip-sec:last-child { border-bottom: 0; }
+        .slip-to { flex: 1 0 auto; }
         .slip-cap { font-size: 10px; font-weight: 700; color: #444; margin-bottom: 4px; text-transform: uppercase; letter-spacing: .04em; }
         .slip-order { font-weight: 700; font-size: 14px; }
         .slip-meta { font-size: 11px; color: #333; margin-top: 2px; }
@@ -115,7 +124,15 @@ export default async function CourierSlipPrintPage({
           body * { visibility: hidden !important; }
           .slip, .slip * { visibility: visible !important; }
           .slip-page { padding: 0; background: #fff; min-height: 0; }
-          .slip { position: absolute; left: 0; top: 0; max-width: none; ${label ? "width: 100%;" : "width: 5.5in;"} }
+          /* --slip-zoom is measured just before printing (SlipPrintActions) so
+             the slip fills the sheet: bigger for a short address, smaller for
+             a long one, never onto a second page. */
+          .slip {
+            position: absolute; left: 0; top: 0; margin: 0; max-width: none;
+            zoom: var(--slip-zoom, 1);
+            width: calc(${g.contentW}px / var(--slip-zoom, 1));
+            ${g.fill ? `height: calc(${g.contentH}px / var(--slip-zoom, 1));` : ""}
+          }
           .slip-actions, .slip-hint { display: none !important; }
         }
       `}</style>
@@ -135,7 +152,7 @@ export default async function CourierSlipPrintPage({
           <div className="slip-meta">{f.meta}</div>
         </section>
 
-        <section className="slip-sec">
+        <section className="slip-sec slip-to">
           <div className="slip-cap">{f.toTitle}</div>
           {f.to.map((field) => (
             <div key={field.label} className={`slip-row ${FIELD_CLASS[field.style]}`}>
@@ -172,8 +189,7 @@ export default async function CourierSlipPrintPage({
       </article>
 
       <p className="slip-hint">
-        {label ? "4 × 6 inch label." : "A4 sheet: cut along the slip border."} If the print window did not open, tap
-        Print again.
+        {g.hint} If the print window did not open, tap Print again.
       </p>
     </main>
   );

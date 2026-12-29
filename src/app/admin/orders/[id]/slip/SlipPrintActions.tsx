@@ -4,7 +4,27 @@ import * as React from "react";
 import { ArrowLeft, Printer } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import type { CourierSlipSize } from "@/server/services/courier-slip";
+import { SLIP_PAPER_LABELS, SLIP_PAPER_SIZES, type SlipPaperSize } from "@/lib/shipping";
+import { SLIP_GEOMETRY, pickSlipZoom } from "./slip-geometry";
+
+/**
+ * Measure the slip at the paper's printable width (no zoom) and set the zoom
+ * that fills the page (`--slip-zoom`, read by the print CSS).
+ */
+function fitSlipToPage(size: SlipPaperSize) {
+  const slip = document.querySelector<HTMLElement>(".slip");
+  if (!slip) return;
+  const g = SLIP_GEOMETRY[size];
+  const probe = slip.cloneNode(true) as HTMLElement;
+  probe.style.cssText = "position:absolute;left:-10000px;top:0;visibility:hidden;max-width:none;height:auto;zoom:1;";
+  document.body.appendChild(probe);
+  const zoom = pickSlipZoom(g, (w) => {
+    probe.style.width = `${w}px`;
+    return probe.getBoundingClientRect().height;
+  });
+  probe.remove();
+  document.documentElement.style.setProperty("--slip-zoom", String(zoom));
+}
 
 /**
  * Buttons above the printable slip (hidden when printing) — and the one-tap
@@ -18,9 +38,16 @@ export function SlipPrintActions({
 }: {
   backHref: string;
   orderId: string;
-  size: CourierSlipSize;
+  size: SlipPaperSize;
 }) {
   const printed = React.useRef(false);
+
+  React.useEffect(() => {
+    // Any print (auto, Print again, the browser's own menu) fits first.
+    const onBefore = () => fitSlipToPage(size);
+    window.addEventListener("beforeprint", onBefore);
+    return () => window.removeEventListener("beforeprint", onBefore);
+  }, [size]);
 
   React.useEffect(() => {
     if (printed.current) return;
@@ -39,25 +66,35 @@ export function SlipPrintActions({
       }
       // One frame so layout is final before the dialog snapshots the page.
       requestAnimationFrame(() => {
-        if (!cancelled) window.print();
+        if (cancelled) return;
+        fitSlipToPage(size);
+        window.print();
       });
     };
     void run();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [size]);
 
-  const other = size === "label" ? "A4" : "label";
+  const others = SLIP_PAPER_SIZES.filter((s) => s !== size);
 
   return (
     <div className="slip-actions">
-      <Button className="min-h-11" onClick={() => window.print()}>
+      <Button
+        className="min-h-11"
+        onClick={() => {
+          fitSlipToPage(size);
+          window.print();
+        }}
+      >
         <Printer className="size-4" aria-hidden /> Print again
       </Button>
-      <Button variant="outline" className="min-h-11" render={<a href={`/admin/orders/${orderId}/slip?size=${other}`} />}>
-        {other === "A4" ? "Print on A4" : "Print 4×6 label"}
-      </Button>
+      {others.map((s) => (
+        <Button key={s} variant="outline" className="min-h-11" render={<a href={`/admin/orders/${orderId}/slip?size=${s}`} />}>
+          {SLIP_PAPER_LABELS[s]}
+        </Button>
+      ))}
       <Button variant="ghost" className="min-h-11" render={<a href={backHref} />}>
         <ArrowLeft className="size-4" aria-hidden /> Back to order
       </Button>
