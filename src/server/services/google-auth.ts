@@ -213,12 +213,23 @@ export type GoogleResolution =
   | { kind: "new" };
 
 /**
- * Resolve a VERIFIED Google identity to an existing customer, or "new".
- * Linking is by `sub` first, then by verified-email match (which also writes
- * the sub link so the next login is direct). Never creates a customer — the
- * request-access flow owns creation, so GST/phone/address are always captured.
+ * Resolve a VERIFIED Google identity to an existing customer OF THIS SITE, or
+ * "new". Each site (main, Faridabad, …) has its own shops, so one Google
+ * account can own one shop per site (29 Dec: staff sign in with the same Gmail
+ * on the main site and on Faridabad). `siteGatewayId` is the site of the host
+ * the sign-in came from (null = main site).
+ *
+ * Linking is by `sub` first — only when that customer is on this site — then
+ * by verified-email match among this site's shops (which (re)writes the sub
+ * link, so the next login here is direct). Never creates a customer: the
+ * request-access flow owns creation, so phone/GST/address are always captured.
  */
-export async function resolveGoogleCustomer(identity: GoogleIdentity): Promise<GoogleResolution> {
+export async function resolveGoogleCustomer(
+  identity: GoogleIdentity,
+  siteGatewayId: string | null = null,
+): Promise<GoogleResolution> {
+  const onThisSite = (gatewayId: string | null | undefined) => (gatewayId ?? null) === siteGatewayId;
+
   const bySub = await prisma.googleAccount.findUnique({
     where: { sub: identity.sub },
     select: { customerId: true },
@@ -226,22 +237,32 @@ export async function resolveGoogleCustomer(identity: GoogleIdentity): Promise<G
   if (bySub) {
     const c = await prisma.customer.findUnique({
       where: { id: bySub.customerId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, gatewayId: true },
     });
-    if (c) return { kind: "customer", customerId: c.id, blocked: c.status === "BLOCKED" };
+    if (c && onThisSite(c.gatewayId)) {
+      return { kind: "customer", customerId: c.id, blocked: c.status === "BLOCKED" };
+    }
     // Link points at a deleted customer — clean it and treat as new.
-    await prisma.googleAccount.deleteMany({ where: { sub: identity.sub } });
-    return { kind: "new" };
+    if (!c) {
+      await prisma.googleAccount.deleteMany({ where: { sub: identity.sub } });
+      return { kind: "new" };
+    }
+    // Otherwise the linked shop is on another site: look for this site's shop below.
   }
 
   if (identity.email && identity.emailVerified) {
+    const sameSite = siteGatewayId
+      ? { gatewayId: siteGatewayId }
+      : { OR: [{ gatewayId: null }, { gatewayId: { isSet: false } }] };
     const byEmail = await prisma.customer.findFirst({
-      where: { email: identity.email },
+      where: { email: identity.email, ...sameSite },
       select: { id: true, status: true },
     });
     if (byEmail) {
-      await prisma.googleAccount.create({
-        data: { sub: identity.sub, customerId: byEmail.id, email: identity.email },
+      await prisma.googleAccount.upsert({
+        where: { sub: identity.sub },
+        create: { sub: identity.sub, customerId: byEmail.id, email: identity.email },
+        update: { customerId: byEmail.id, email: identity.email },
       });
       return { kind: "customer", customerId: byEmail.id, blocked: byEmail.status === "BLOCKED" };
     }

@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { currentGateway } from "@/server/auth/entry-gate";
 import { prisma } from "@/server/db";
 import { createSession } from "@/server/auth/session";
 import { writeAudit } from "@/server/security/audit";
@@ -38,7 +39,10 @@ export async function GET(req: Request): Promise<Response> {
     return to("/account/login?error=google_unverified_email");
   }
 
-  const resolution = await resolveGoogleCustomer(result.identity);
+  // Each site has its own shops: look the Google account up among THIS
+  // host's site only (main or e.g. Faridabad), never another site's shop.
+  const site = await currentGateway().catch(() => null);
+  const resolution = await resolveGoogleCustomer(result.identity, site?.id ?? null);
 
   if (resolution.kind === "customer") {
     if (resolution.blocked) return to("/account/login?error=google_blocked");

@@ -112,6 +112,31 @@ describe("resolveGoogleCustomer (linking rules)", () => {
     expect(await resolveGoogleCustomer(id)).toEqual({ kind: "customer", customerId, blocked: true });
   });
 
+  it("one Gmail owns one shop PER SITE: main and Faridabad never mix (29 Dec)", async () => {
+    const id = identity();
+    createdSubs.push(id.sub);
+    const g = await prisma.gateway.create({
+      data: { slug: `g${id.sub.slice(-6).toLowerCase()}`, name: "Testabad", host: `g${id.sub.slice(-6).toLowerCase()}.example.test` },
+    });
+    try {
+      const mainShop = await makeCustomer(id.email);
+      // Signed in on the main site: the main shop.
+      expect(await resolveGoogleCustomer(id, null)).toEqual({ kind: "customer", customerId: mainShop, blocked: false });
+      // Same Gmail on the other site, no shop there yet: a NEW sign-up on that site (asks the phone).
+      expect(await resolveGoogleCustomer(id, g.id)).toEqual({ kind: "new" });
+      // After signing up there, each site opens its own shop, back and forth.
+      const siteShop = await makeCustomer(id.email);
+      await prisma.customer.update({ where: { id: siteShop }, data: { gatewayId: g.id } });
+      await linkGoogleAccount(id.sub, siteShop, id.email!);
+      expect(await resolveGoogleCustomer(id, g.id)).toEqual({ kind: "customer", customerId: siteShop, blocked: false });
+      expect(await resolveGoogleCustomer(id, null)).toEqual({ kind: "customer", customerId: mainShop, blocked: false });
+      expect(await resolveGoogleCustomer(id, g.id)).toEqual({ kind: "customer", customerId: siteShop, blocked: false });
+    } finally {
+      await prisma.customer.updateMany({ where: { gatewayId: g.id }, data: { gatewayId: null } });
+      await prisma.gateway.delete({ where: { id: g.id } });
+    }
+  });
+
   it("linkGoogleAccount upserts idempotently", async () => {
     const id = identity();
     createdSubs.push(id.sub);

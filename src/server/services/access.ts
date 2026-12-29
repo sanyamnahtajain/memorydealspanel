@@ -111,10 +111,21 @@ export async function requestAccess(
   // Dedupe by phone (Customer.phone is @unique).
   const existing = await prisma.customer.findUnique({
     where: { phone: input.phone },
-    select: { id: true, status: true },
+    select: { id: true, status: true, gatewayId: true },
   });
 
   if (existing) {
+    // A number belongs to ONE site. Registered on the other site (e.g. the
+    // firm number on the main site while signing up on Faridabad): say so,
+    // and never silently move a working shop across sites.
+    const otherSite = (existing.gatewayId ?? null) !== (placement.gatewayId ?? null);
+    if (otherSite && existing.status !== "REJECTED") {
+      return {
+        ok: false,
+        error:
+          "This mobile number is already registered on our other site. Use a different mobile number here, or ask the team on WhatsApp to move it to this site.",
+      };
+    }
     // Already approved, or a request is still pending: don't duplicate.
     if (existing.status === "APPROVED") {
       return {
