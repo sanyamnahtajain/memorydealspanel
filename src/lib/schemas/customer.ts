@@ -69,3 +69,23 @@ export const customerLoginSchema = z.object({
   password: z.string("password is required").min(1, "password is required"),
 });
 export type CustomerLoginInput = z.infer<typeof customerLoginSchema>;
+
+/**
+ * A shop editing its own names from the Account page (Raghav, 29 Dec: "shop
+ * name and owner name can be changed, mobile number cannot"). Same rules as
+ * the sign-up form, with plain-English messages.
+ */
+export const shopNamesSchema = z.object({
+  businessName: z
+    .string("Enter the shop name")
+    .trim()
+    .min(2, "The shop name is too short")
+    .max(120, "The shop name is too long"),
+  contactName: z
+    .string("Enter your name")
+    .trim()
+    .min(2, "Your name is too short")
+    .max(80, "Your name is too long"),
+});
+
+export type ShopNamesInput = z.infer<typeof shopNamesSchema>;

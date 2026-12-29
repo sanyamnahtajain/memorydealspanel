@@ -19,6 +19,7 @@ import { getSellerTaxProfile } from "@/server/services/tax-profile";
 import { getGstViewPreference } from "@/server/prefs/gst-view";
 import { GstViewToggle } from "@/components/storefront/GstViewToggle";
 import { BusinessProfileForm } from "@/components/storefront/account/BusinessProfileForm";
+import { EditDetailsSheet } from "@/components/storefront/account/EditDetailsSheet";
 import { NotificationSettingsPanel } from "@/components/notify/NotificationSettingsPanel";
 import { getNotifyTopicStates } from "@/server/services/notify-prefs";
 
@@ -154,16 +155,25 @@ export default async function AccountPage({
             suppressed on /account for the same reason. */}
         <FadeUp>
           <div className="space-y-6 rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-sm ring-1 ring-foreground/5 sm:p-7">
-            <div className="space-y-1">
-              <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                Account
-              </p>
-              <h1 className="font-heading text-xl font-semibold tracking-tight">
-                {customer.businessName}
-              </h1>
-              <p className="text-sm text-muted-foreground">
-                {customer.contactName} · {customer.phone}
-              </p>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                  Account
+                </p>
+                <h1 className="font-heading text-xl font-semibold tracking-tight break-words">
+                  {customer.businessName}
+                </h1>
+                <p className="text-sm text-muted-foreground break-words">
+                  {customer.contactName} · {customer.phone}
+                </p>
+              </div>
+              <EditDetailsSheet
+                initial={{
+                  contactName: customer.contactName,
+                  businessName: customer.businessName,
+                  phone: customer.phone,
+                }}
+              />
             </div>
 
             <AccountStatus

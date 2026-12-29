@@ -186,6 +186,12 @@ export const uploadLimiter: Limiter = createLimiter(
   "note-upload",
 );
 
+/** A shop editing its own names (Account page): 10 per hour per shop. */
+export const profileEditLimiter: Limiter = createLimiter(
+  { points: 10, window: 3600 },
+  "profile-edit",
+);
+
 /** General API traffic: 60 per minute per key. */
 export const generalLimiter: Limiter = createLimiter(
   { points: 60, window: 60 },

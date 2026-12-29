@@ -7,6 +7,8 @@ import { prisma } from "@/server/db";
 import { resolveViewer } from "@/server/auth/viewer";
 import { isCustomer } from "@/server/types/viewer";
 import { gstinStateCode } from "@/lib/gstin";
+import { profileEditLimiter } from "@/server/security/ratelimit";
+import { updateOwnShopNames } from "@/server/services/customer-names";
 import {
   businessProfileSchema,
   type BusinessProfileInput,
@@ -71,6 +73,32 @@ export async function updateBusinessProfileAction(
       };
     }
     console.error("[actions/customers-profile] update failed:", error);
+    return { ok: false, error: "Could not save your details. Please try again." };
+  }
+}
+
+/**
+ * Account › Edit details: the signed-in shop changes its own contact name and
+ * shop name. IDOR-safe (writes `viewer.customerId` only), rate-limited per shop.
+ */
+export async function updateShopNamesAction(
+  input: unknown,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const viewer = await resolveViewer();
+    if (!isCustomer(viewer)) {
+      return { ok: false, error: "You must be signed in to update your details." };
+    }
+    const allowed = await profileEditLimiter.limit(viewer.customerId);
+    if (!allowed.ok) {
+      return { ok: false, error: "Too many changes. Please try again in a little while." };
+    }
+    const result = await updateOwnShopNames(viewer.customerId, input);
+    if (!result.ok) return result;
+    revalidatePath("/account");
+    return { ok: true };
+  } catch (error) {
+    console.error("[actions/customers-profile] names update failed:", error);
     return { ok: false, error: "Could not save your details. Please try again." };
   }
 }
