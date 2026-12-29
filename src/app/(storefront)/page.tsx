@@ -35,8 +35,6 @@ import { APP_NAME } from "@/lib/constants";
 import { currentGateway } from "@/server/auth/entry-gate";
 import { pickCityPride } from "@/lib/gateway/city-pride";
 import { CityPrideSection } from "@/components/storefront/pride/CityPride";
-import { getDeliveryReach } from "@/server/services/delivery-reach";
-import { IndiaReachSection } from "@/components/storefront/reach/IndiaReach";
 
 export const metadata: Metadata = {
   title: `${APP_NAME} — Wholesale mobile accessories`,
@@ -121,9 +119,6 @@ export default async function HomePage() {
   // site has no city list and shows nothing new. Price-free, same for every
   // visitor of the host.
   const pride = gateway ? pickCityPride(gateway.localCities) : null;
-  // The main site shows where we deliver across India (counts only, cached
-  // for an hour, empty on any failure — never blocks the page).
-  const reach = gateway ? null : await getDeliveryReach();
 
   const bestSellerItems: ProductCardItem[] = bestSellers.map((product) => ({
     product,
@@ -216,7 +211,6 @@ export default async function HomePage() {
 
         {/* City pride — a city site only (owner request, 29 Dec 2026). */}
         {pride ? <CityPrideSection pride={pride} /> : null}
-        {reach ? <IndiaReachSection reach={reach} /> : null}
 
         {/* Buy again — right after brands and categories (owner request).
             Renders nothing for logged-out visitors or a first order; the

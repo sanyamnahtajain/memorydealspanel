@@ -3,8 +3,6 @@ import { MapPin } from "lucide-react";
 import { pickCityPride } from "@/lib/gateway/city-pride";
 import { CitySkylineArt, WholesaleArt } from "@/components/storefront/gate/GateArt";
 import { CityPrideStrip } from "@/components/storefront/pride/CityPride";
-import { IndiaReachMini } from "@/components/storefront/reach/IndiaReach";
-import type { DeliveryReach } from "@/server/services/delivery-reach";
 
 export interface GateSite {
   name: string;
@@ -35,7 +33,7 @@ export function displayCities(cities: string[], max = 4): string[] {
  * generic skyline otherwise — "Welcome, <name>", its welcome line and area
  * cities, all from admin › Settings › Sites.
  */
-export function GateHeroHeader({ site, reach = null }: { site: GateSite | null; reach?: DeliveryReach | null }) {
+export function GateHeroHeader({ site }: { site: GateSite | null }) {
   if (site) {
     const cities = displayCities(site.cities);
     const pride = pickCityPride(site.cities, 4);
@@ -69,8 +67,7 @@ export function GateHeroHeader({ site, reach = null }: { site: GateSite | null; 
   }
   return (
     <div className="space-y-3 md:space-y-4">
-      {/* With the delivery map below, phones skip the big picture so the code card stays near the top. */}
-      <WholesaleArt className={reach ? "hidden h-auto w-full sm:block sm:max-h-40 md:max-h-none" : "h-auto w-full max-h-28 sm:max-h-40 md:max-h-none"} />
+      <WholesaleArt className="h-auto w-full max-h-28 sm:max-h-40 md:max-h-none" />
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">For shop owners</p>
         <h2 className="mt-1 font-heading text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
@@ -80,7 +77,6 @@ export function GateHeroHeader({ site, reach = null }: { site: GateSite | null; 
           Mobile accessories from trusted brands, at trade rates for approved shops.
         </p>
       </div>
-      {reach ? <IndiaReachMini reach={reach} /> : null}
     </div>
   );
 }

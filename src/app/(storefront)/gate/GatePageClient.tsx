@@ -8,7 +8,6 @@ import { SlabyBadge } from "@/components/slaby/SlabyMark";
 import { GateHeroHeader, type GateSite } from "@/components/storefront/gate/GateHero";
 import { HostGate, type GateBrand, type GateProduct } from "@/components/storefront/gate/HostGate";
 import { pickCityPride } from "@/lib/gateway/city-pride";
-import type { DeliveryReach } from "@/server/services/delivery-reach";
 
 function GateLinks() {
   return (
@@ -50,7 +49,6 @@ export function GatePageClient({
   destination,
   showSlaby = false,
   site = null,
-  reach = null,
   popular = [],
   brands = [],
 }: {
@@ -58,8 +56,6 @@ export function GatePageClient({
   showSlaby?: boolean;
   /** This host's own site (e.g. Faridabad), or null on the main site. */
   site?: GateSite | null;
-  /** Main site only: where we deliver (counts), for the hero. */
-  reach?: DeliveryReach | null;
   /** City host page: real products (picture + name only) and brands. */
   popular?: GateProduct[];
   brands?: GateBrand[];
@@ -111,7 +107,7 @@ export function GatePageClient({
       <div aria-hidden className="md-aurora pointer-events-none absolute inset-0 -z-10 opacity-80" />
       <div className="mx-auto grid min-h-dvh w-full max-w-5xl content-center gap-6 px-4 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] md:gap-x-10 md:px-8 md:py-12 lg:gap-x-16">
         <section className="md:col-start-1 md:row-start-1 md:self-center">
-          <GateHeroHeader site={site} reach={reach} />
+          <GateHeroHeader site={site} />
         </section>
 
         <section className="flex flex-col items-center gap-5 md:col-start-2 md:row-start-1 md:self-center">

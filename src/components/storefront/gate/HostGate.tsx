@@ -313,7 +313,7 @@ export function HostGate({ siteName, welcome, pride, brand, codeForm, footer, po
 
         <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-5 md:mt-12 md:grid-cols-[minmax(0,1fr)_minmax(0,25rem)] md:gap-x-12 lg:gap-x-20">
           {/* Welcome (+ facts on desktop), over the shop photo. */}
-          <div className="grid content-start gap-5 md:gap-7 md:pt-4">
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-5 md:gap-7 md:pt-4">
             <section aria-label={`Welcome from ${host.name}`}>
               <HostWelcome host={host} siteName={siteName} welcome={welcome} onPhoto={!!hero} />
             </section>
@@ -343,7 +343,10 @@ export function HostGate({ siteName, welcome, pride, brand, codeForm, footer, po
           </section>
         </div>
 
-        <div className="mt-8 grid gap-9 md:mt-16 md:gap-12">
+        {/* minmax(0,1fr): without it the side-scrolling rows below set the
+            column to their full natural width (~530px) and the whole column
+            is cut off on phones (live, 29 Dec). */}
+        <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-9 md:mt-16 md:gap-12">
           {/* Phones: the facts after the code card. */}
           <div className="md:hidden">
             <Facts siteName={siteName} store={pride.store} />
