@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { APP_NAME } from "@/lib/constants";
-import { hasPassedEntryGate, storefrontGateEnabled } from "@/server/auth/entry-gate";
+import { currentGateway, hasPassedEntryGate, storefrontGateEnabled } from "@/server/auth/entry-gate";
 import { getSlabyBranding } from "@/server/services/store-settings";
 import { slabyPlacementOn } from "@/lib/slaby/branding";
 import { GatePageClient } from "./GatePageClient";
@@ -49,5 +49,10 @@ export default async function GatePage({
   // branding settings governs all of them together.
   const slaby = slabyPlacementOn(await getSlabyBranding(), "login");
 
-  return <GatePageClient destination={destination} showSlaby={slaby} />;
+  // A site of its own (e.g. Faridabad) gets its own welcome on the wall: name,
+  // welcome line and area cities, all from admin › Settings › Sites.
+  const gateway = await currentGateway();
+  const site = gateway ? { name: gateway.name, cities: gateway.localCities, welcome: gateway.welcome } : null;
+
+  return <GatePageClient destination={destination} showSlaby={slaby} site={site} />;
 }

@@ -31,6 +31,7 @@ export type GatewayFormInitial = {
   isActive: boolean;
   badgeLabel: string;
   notice: string;
+  welcome: string;
   localCities: string[];
   entryCodes: { id: string; code: string; adminId: string | null; label: string | null }[];
   rules: { id: string; scope: PriceRuleScope; targetId: string | null; sku: string | null; targetLabel: string | null; kind: "pct" | "fixed"; value: number }[];
@@ -164,6 +165,7 @@ export function GatewayForm({
       isActive: f.isActive,
       badgeLabel: f.badgeLabel,
       notice: f.notice,
+      welcome: f.welcome,
       localCities: splitCities(citiesText),
       entryCodes: f.entryCodes,
       priceRules: f.rules.map((r) => ({
@@ -249,6 +251,17 @@ export function GatewayForm({
               className="w-full rounded-md border border-input bg-background px-3 py-2 text-base shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
             />
             <p className="text-xs text-muted-foreground">Shown on product pages and in the cart, only to this site&apos;s shops.</p>
+          </div>
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="gw-welcome">Welcome line on the code page (optional)</Label>
+            <Input
+              id="gw-welcome"
+              value={f.welcome}
+              onChange={(e) => set("welcome", e.target.value)}
+              maxLength={120}
+              placeholder="e.g. Faridabad's own wholesale store"
+            />
+            <p className="text-xs text-muted-foreground">Shown under &ldquo;Welcome, {f.name || "site name"}&rdquo; with your area cities, before a shop enters its code.</p>
           </div>
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="gw-cities">Area cities</Label>

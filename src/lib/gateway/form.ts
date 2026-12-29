@@ -67,6 +67,7 @@ export const gatewayFormSchema = z
     isActive: z.boolean(),
     badgeLabel: z.string().trim().min(1, "Badge text cannot be empty.").max(20),
     notice: z.string().trim().max(1000, "Keep the notice under 1,000 characters."),
+    welcome: z.string().trim().max(120, "Keep the welcome line under 120 characters.").default(""),
     /** One per line or comma separated, spellings included. */
     localCities: z.array(z.string().trim().min(1).max(40)).max(40),
     entryCodes: z.array(gatewayCodeFormSchema).max(40),

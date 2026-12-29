@@ -6,6 +6,8 @@ import { notFound } from "next/navigation";
 import { getViewer } from "@/server/auth/viewer";
 import { gatewayById } from "@/server/services/gateways";
 import { SiteNotice } from "@/components/storefront/SiteNotice";
+import { WarrantyLink } from "@/components/storefront/warranty/WarrantyLink";
+import { warrantyPageIsLive } from "@/lib/warranty";
 import { ANON_VIEWER, canSeePrices, isCustomer } from "@/server/types/viewer";
 import {
   getBySlugForViewer,
@@ -52,7 +54,7 @@ import {
   TruckGlyph,
   PRICE_PANEL_ID,
 } from "@/components/storefront/product";
-import { getDeliveryDisclosure } from "@/server/services/store-settings";
+import { getDeliveryDisclosure, getWarrantyPageCached } from "@/server/services/store-settings";
 import { deliveryDisclosureCopy } from "@/lib/delivery";
 import {
   whatsappEnquiryHrefForViewer,
@@ -199,7 +201,7 @@ export default async function ProductDetailPage({ params }: PageParams) {
   // category peers, which is also the complete fallback while a product has
   // no order history yet. Category peers are over-fetched so the rail still
   // fills after dropping the current product and any co-purchase duplicates.
-  const [taxProfile, category, coPurchasedIds, categoryPeers, savedIds, cartCount, deliveryDisclosure] = await Promise.all([
+  const [taxProfile, category, coPurchasedIds, categoryPeers, savedIds, cartCount, deliveryDisclosure, warranty] = await Promise.all([
     getSellerTaxProfile(),
     resolveCategory(product.categoryId),
     coPurchasedProductIds(product.id, RELATED_LIMIT),
@@ -219,6 +221,8 @@ export default async function ProductDetailPage({ params }: PageParams) {
     // a viewer with live price access — the public page shows no amounts of
     // any kind, delivery included.
     showPrices ? getDeliveryDisclosure() : Promise.resolve(null),
+    // Warranty page link row (admin › Settings › Warranty page). Cached; off by default.
+    getWarrantyPageCached(),
   ]);
 
   // GST view preference — only wording of the tax line; inert while GST is off.
@@ -347,6 +351,8 @@ export default async function ProductDetailPage({ params }: PageParams) {
       ) : null}
 
       {siteNotice ? <SiteNotice text={siteNotice} /> : null}
+
+      {warranty.showOnProduct && warrantyPageIsLive(warranty) ? <WarrantyLink title={warranty.title} /> : null}
 
       {deliveryDisclosure ? (
         <DeliveryNote

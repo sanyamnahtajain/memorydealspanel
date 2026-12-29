@@ -16,6 +16,7 @@ import {
   UserCog,
   Snowflake,
   Search,
+  ShieldCheck,
 } from "lucide-react";
 
 import { APP_NAME } from "@/lib/constants";
@@ -32,7 +33,10 @@ import { getMaintenance } from "@/server/services/maintenance";
 import { StoreSettingsForm } from "@/components/admin/settings/StoreSettingsForm";
 import { DeliverySettingsForm } from "@/components/admin/settings/DeliverySettingsForm";
 import { parseDeliveryRules } from "@/lib/delivery";
-import { getPopularSearches, getSeasonal, getShippingSettings, getStoreSettings } from "@/server/services/store-settings";
+import { getPopularSearches, getSeasonal, getShippingSettings, getStoreSettings, getWarrantyPage } from "@/server/services/store-settings";
+import { WarrantyPageForm } from "@/components/admin/settings/WarrantyPageForm";
+import { listReelsForAdmin } from "@/server/services/reels";
+import { siteBaseUrl } from "@/app/seo-site-url";
 import { PopularSearchesForm } from "@/components/admin/settings/PopularSearchesForm";
 import { ShippingSettingsForm } from "@/components/admin/settings/ShippingSettingsForm";
 import { SeasonalForm } from "@/components/admin/settings/SeasonalForm";
@@ -67,6 +71,7 @@ export default async function AdminSettingsPage() {
     getShippingSettings(),
     getPopularSearches(),
   ]);
+  const [warranty, reels] = await Promise.all([getWarrantyPage(), listReelsForAdmin()]);
 
   return (
     <AdminShell title="Settings">
@@ -93,6 +98,19 @@ export default async function AdminSettingsPage() {
           description="Words shops look for most, shown as tap-to-search chips the moment they open search."
         >
           <PopularSearchesForm initial={popular.terms} />
+        </SettingsSection>
+
+        {/* Warranty & replacement page for shops (lib/warranty). */}
+        <SettingsSection
+          icon={ShieldCheck}
+          title="Warranty page"
+          description="A page for shops on how replacement works, with your replacement videos. Hidden until you switch it on."
+        >
+          <WarrantyPageForm
+            initial={warranty}
+            pageUrl={`${siteBaseUrl()}/warranty`}
+            reels={reels.map((r) => ({ id: r.id, caption: r.caption, posterUrl: r.posterUrl, active: r.active, durationSec: r.durationSec }))}
+          />
         </SettingsSection>
 
         {/* Courier details at checkout + courier slip (lib/shipping). */}

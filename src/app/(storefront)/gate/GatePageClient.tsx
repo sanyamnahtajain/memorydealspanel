@@ -5,6 +5,7 @@ import Image from "next/image";
 import { APP_NAME } from "@/lib/constants";
 import { ShopCodeGate } from "@/components/storefront/ShopCodeGate";
 import { SlabyBadge } from "@/components/slaby/SlabyMark";
+import { GateHeroHeader, GateHeroTiles, type GateSite } from "@/components/storefront/gate/GateHero";
 
 /**
  * Client half of the wall: brand mark + the shared code card, centred on a
@@ -19,53 +20,71 @@ import { SlabyBadge } from "@/components/slaby/SlabyMark";
 export function GatePageClient({
   destination,
   showSlaby = false,
+  site = null,
 }: {
   destination: string;
   showSlaby?: boolean;
+  /** This host's own site (e.g. Faridabad), or null on the main site. */
+  site?: GateSite | null;
 }) {
+  // Phone: picture + welcome, then the code card, then the three tiles — the
+  // card stays near the top. Tablet/desktop: welcome + tiles on the left, the
+  // card on the right, centred in the viewport.
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-6 bg-background px-4 py-10">
-      <div className="flex flex-col items-center gap-2">
-        <Image
-          src="/brand/logo.png"
-          alt=""
-          width={56}
-          height={56}
-          className="rounded-xl"
-          priority
-        />
-        <h1 className="font-heading text-lg font-semibold tracking-tight text-foreground">
-          {APP_NAME}
-        </h1>
+    <main className="min-h-dvh bg-background">
+      <div className="mx-auto grid min-h-dvh w-full max-w-5xl content-center gap-6 px-4 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] md:gap-x-10 md:gap-y-6 md:px-8 md:py-12 lg:gap-x-16">
+        <section className="md:col-start-1 md:row-start-1 md:self-end">
+          <GateHeroHeader site={site} />
+        </section>
+
+        <section className="flex flex-col items-center gap-5 md:col-start-2 md:row-span-2 md:row-start-1 md:self-center">
+          <div className="flex flex-col items-center gap-2">
+            <Image
+              src="/brand/logo.png"
+              alt=""
+              width={56}
+              height={56}
+              className="rounded-xl"
+              priority
+            />
+            <h1 className="font-heading text-lg font-semibold tracking-tight text-foreground">
+              {APP_NAME}
+            </h1>
+          </div>
+
+          <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-sm ring-1 ring-foreground/5 sm:p-6">
+            <ShopCodeGate onPassed={() => window.location.assign(destination)} />
+          </div>
+
+          {showSlaby ? (
+            <SlabyBadge placement="login" prefix="Secured by" />
+          ) : null}
+
+          <p className="max-w-xs text-center text-xs text-muted-foreground">
+            Already a customer?{" "}
+            <a
+              href="/gate/signin"
+              className="font-medium text-primary underline-offset-4 hover:underline"
+            >
+              Sign in
+            </a>{" "}
+            — you do not need the code.
+          </p>
+          <p className="max-w-xs text-center text-xs text-muted-foreground">
+            Want to ask us something?{" "}
+            <a
+              href="/contact"
+              className="font-medium text-primary underline-offset-4 hover:underline"
+            >
+              Contact us
+            </a>
+          </p>
+        </section>
+
+        <section className="md:col-start-1 md:row-start-2 md:self-start">
+          <GateHeroTiles site={site} />
+        </section>
       </div>
-
-      <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-sm ring-1 ring-foreground/5 sm:p-6">
-        <ShopCodeGate onPassed={() => window.location.assign(destination)} />
-      </div>
-
-      {showSlaby ? (
-        <SlabyBadge placement="login" prefix="Secured by" />
-      ) : null}
-
-      <p className="max-w-xs text-center text-xs text-muted-foreground">
-        Already a customer?{" "}
-        <a
-          href="/gate/signin"
-          className="font-medium text-primary underline-offset-4 hover:underline"
-        >
-          Sign in
-        </a>{" "}
-        — you do not need the code.
-      </p>
-      <p className="max-w-xs text-center text-xs text-muted-foreground">
-        Want to ask us something?{" "}
-        <a
-          href="/contact"
-          className="font-medium text-primary underline-offset-4 hover:underline"
-        >
-          Contact us
-        </a>
-      </p>
     </main>
   );
 }

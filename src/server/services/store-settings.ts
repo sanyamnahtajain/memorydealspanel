@@ -10,6 +10,8 @@ import {
 import { parseSeasonal, type SeasonalSettings } from "@/lib/seasonal";
 import { parseShippingSettings, type ShippingSettings } from "@/lib/shipping";
 import { parsePopularSearches, type PopularSearches } from "@/lib/search-popular";
+import { parseWarrantyPage, type WarrantyPage } from "@/lib/warranty";
+import { swrCached } from "@/server/cache/swr";
 import {
   parseDeliveryRules,
   resolveDeliveryChargePaise,
@@ -291,6 +293,39 @@ export async function updateShippingSettings(input: ShippingSettings): Promise<{
     where: { key: SETTINGS_KEY },
     create: { key: SETTINGS_KEY, shipping: { ...input } },
     update: { shipping: { ...input } },
+    select: { id: true },
+  });
+}
+
+/** Warranty & replacement page settings (src/lib/warranty.ts), straight from the DB (admin). */
+export async function getWarrantyPage(): Promise<WarrantyPage> {
+  const row = await prisma.storeSettings.findUnique({ where: { key: SETTINGS_KEY }, select: { warranty: true } });
+  return parseWarrantyPage(row?.warranty);
+}
+
+/**
+ * The same settings for the storefront — read on every product page, so cached
+ * stale-first for a minute (saving resets "warranty-page"). Fails to the OFF
+ * default: a slow settings read can never block a product page.
+ */
+export async function getWarrantyPageCached(): Promise<WarrantyPage> {
+  try {
+    return await swrCached<WarrantyPage>("warranty-page", getWarrantyPage, {
+      ttlMs: 60_000,
+      coldBudgetMs: 800,
+      fallback: parseWarrantyPage(null),
+      label: "warranty-page",
+    });
+  } catch {
+    return parseWarrantyPage(null);
+  }
+}
+
+export async function updateWarrantyPage(input: WarrantyPage): Promise<{ id: string }> {
+  return prisma.storeSettings.upsert({
+    where: { key: SETTINGS_KEY },
+    create: { key: SETTINGS_KEY, warranty: { ...input } },
+    update: { warranty: { ...input } },
     select: { id: true },
   });
 }

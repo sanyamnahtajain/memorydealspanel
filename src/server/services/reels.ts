@@ -135,6 +135,35 @@ export async function listLiveReels(
   }
 }
 
+/**
+ * Chosen reels for a content page (e.g. the warranty page), in the given
+ * order. A reel hidden from the Reels feed can still play here — the team may
+ * want a how-to clip only on its page — but a deleted one never does. Cached
+ * stale-first for a minute per id list; fails to [].
+ */
+export async function listReelsByIds(ids: string[]): Promise<StorefrontReel[]> {
+  const wanted = [...new Set(ids)].filter((id) => /^[a-f0-9]{24}$/i.test(id));
+  if (wanted.length === 0) return [];
+  try {
+    return await swrCached<StorefrontReel[]>(
+      `reels-by-ids:${wanted.join(",")}`,
+      async () => {
+        const rows = await prisma.reel.findMany({
+          where: { id: { in: wanted }, deletedAt: null },
+          select: PUBLIC_SELECT,
+        });
+        const products = await productSummaries(rows.map((r) => r.productId));
+        const byId = new Map(rows.map((row) => [row.id, toStorefront(row, products)]));
+        return wanted.map((id) => byId.get(id)).filter((r): r is StorefrontReel => Boolean(r));
+      },
+      { ttlMs: 60_000, coldBudgetMs: 1_500, fallback: [], label: "reels-by-ids" },
+    );
+  } catch (error) {
+    console.error("[reels] by-ids read failed:", error);
+    return [];
+  }
+}
+
 /** The home rail's slice. */
 export function listHomeReels(): Promise<StorefrontReel[]> {
   return listLiveReels(HOME_REELS_LIMIT);

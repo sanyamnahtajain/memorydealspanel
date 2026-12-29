@@ -5,6 +5,7 @@ import { resetSwrCache } from "@/server/cache/swr";
 import { z } from "zod";
 
 import { PERMISSIONS } from "@/lib/permissions";
+import { warrantyPageSchema } from "@/lib/warranty";
 import { MAX_MAINTENANCE_MESSAGE_CHARS } from "@/lib/maintenance";
 import { updateMaintenance } from "@/server/services/maintenance";
 import { resolveViewer } from "@/server/auth/viewer";
@@ -21,6 +22,7 @@ import {
   updateSeasonal,
   updateShippingSettings,
   updatePopularSearches,
+  updateWarrantyPage,
 } from "@/server/services/store-settings";
 import { slabyBrandingSchema } from "@/lib/slaby/branding";
 import { deliveryRulesSchema } from "@/lib/delivery";
@@ -456,6 +458,44 @@ export async function savePopularSearchesAction(input: unknown): Promise<StoreSe
       return { ok: false, error: "You don't have permission to manage store settings." };
     }
     console.error("[actions/store-settings] popular searches save failed:", error);
+    return { ok: false, error: "Something went wrong. Please try again." };
+  }
+}
+
+/**
+ * Settings › Warranty page. Owner-level only (same rule as other store
+ * settings: a site-scoped admin cannot change the whole shop's pages).
+ */
+export async function saveWarrantyPageAction(input: unknown): Promise<StoreSettingsResult> {
+  try {
+    const viewer = await resolveViewer();
+    assertAdmin(viewer);
+    await assertPermission(viewer, PERMISSIONS.SETTINGS_MANAGE);
+    if (viewer.gatewayIds && viewer.gatewayIds.length > 0) {
+      return { ok: false, error: "You don't have permission to manage store settings." };
+    }
+    const parsed = warrantyPageSchema.safeParse(input);
+    if (!parsed.success) {
+      return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input." };
+    }
+    const settings = await updateWarrantyPage(parsed.data);
+    resetSwrCache("warranty-page");
+    await writeAudit({
+      actorType: "admin",
+      actorId: viewer.adminId,
+      action: "store_settings.warranty",
+      entity: "StoreSettings",
+      entityId: settings.id,
+      diff: parsed.data,
+    });
+    revalidatePath("/admin/settings");
+    revalidatePath("/warranty");
+    return { ok: true };
+  } catch (error) {
+    if (isForbiddenError(error)) {
+      return { ok: false, error: "You don't have permission to manage store settings." };
+    }
+    console.error("[actions/store-settings] warranty page save failed:", error);
     return { ok: false, error: "Something went wrong. Please try again." };
   }
 }
