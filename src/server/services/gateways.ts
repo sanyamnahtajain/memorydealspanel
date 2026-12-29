@@ -142,7 +142,7 @@ export async function gatewayContextForCustomer(customerId: string): Promise<{
 
 /** Badge sources for admin lists (every gateway, active or not). */
 export async function gatewayBadgeSources(): Promise<GatewayBadgeSource[]> {
-  return (await listGatewaysCached()).map((g) => ({ id: g.id, badgeLabel: g.badgeLabel, localCities: g.localCities }));
+  return (await listGatewaysCached()).map((g) => ({ id: g.id, badgeLabel: g.badgeLabel, localCities: g.localCities, name: g.name }));
 }
 
 /* ------------------------------------------------------------------ */

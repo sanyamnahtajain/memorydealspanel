@@ -87,3 +87,19 @@ export async function moveShopsToSite(
   await refreshShopSummaries(ids);
   return { moved: res.count };
 }
+
+/**
+ * Any shop by mobile number, whatever its city (Raghav, 29 Dec: "9998882138
+ * isko shift karna h" — a Delhi-registered number that never shows in the
+ * area list). Matches on the last 10 digits; returns at most 5 shops.
+ */
+export async function findShopsByPhone(raw: string): Promise<(SiteShopRow & { gatewayId: string | null })[]> {
+  const digits = raw.replace(/\D/g, "").slice(-10);
+  if (digits.length < 10) return [];
+  const rows = await prisma.customer.findMany({
+    where: { phone: { endsWith: digits } },
+    select: { ...ROW_SELECT, gatewayId: true },
+    take: 5,
+  });
+  return rows.map((r) => ({ ...toRow(r), gatewayId: r.gatewayId ?? null }));
+}

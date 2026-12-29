@@ -125,7 +125,7 @@ export const MAIN_SWITCHES: GatewaySwitches = {
 };
 
 /** The bits of a gateway the admin badge needs (safe to send to the client). */
-export type GatewayBadgeSource = { id: string; badgeLabel: string; localCities: string[] };
+export type GatewayBadgeSource = { id: string; badgeLabel: string; localCities: string[]; name?: string };
 
 /**
  * The badge an admin sees on a shop: the shop's own gateway, or, for a main-site
@@ -136,6 +136,14 @@ export function gatewayBadgeFor(
   gateways: GatewayBadgeSource[],
   shop: { gatewayId?: string | null; city?: string | null },
 ): string | null {
-  if (shop.gatewayId) return gateways.find((g) => g.id === shop.gatewayId)?.badgeLabel ?? null;
-  return gateways.find((g) => isLocalCity(g.localCities, shop.city))?.badgeLabel ?? null;
+  // Raghav, 29 Dec: "Local" alone was confusing — a shop ON the site and a
+  // main-site shop that only lives in its area looked the same. The site's own
+  // shops show the site's name; area shops on the main site say so.
+  if (shop.gatewayId) {
+    const own = gateways.find((g) => g.id === shop.gatewayId);
+    if (!own) return null;
+    return own.name ? `${own.name} site` : own.badgeLabel;
+  }
+  const area = gateways.find((g) => isLocalCity(g.localCities, shop.city));
+  return area ? `${area.badgeLabel} · main site` : null;
 }

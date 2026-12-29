@@ -8,7 +8,7 @@ import { PERMISSIONS } from "@/lib/permissions";
 import { writeAudit } from "@/server/security/audit";
 import { gatewayFormSchema, type GatewayFormInput } from "@/lib/gateway/form";
 import { GatewaySaveError, saveGateway } from "@/server/services/gateways";
-import { MoveShopsError, moveShopsToSite } from "@/server/services/gateway-moves";
+import { findShopsByPhone, MoveShopsError, moveShopsToSite } from "@/server/services/gateway-moves";
 import { UserFacingError } from "@/lib/user-facing-error";
 
 const idSchema = z.string().regex(/^[a-f0-9]{24}$/).nullable();
@@ -100,5 +100,13 @@ export async function moveShopsToSiteAction(input: unknown): Promise<ActionResul
     revalidatePath("/admin/settings/sites");
     revalidatePath("/admin/customers");
     return { ok: true, moved };
+  });
+}
+
+/** Settings › Sites › <site>: look a shop up by mobile number to move it. */
+export async function findShopsByPhoneAction(input: unknown): Promise<ActionResult<{ shops: Awaited<ReturnType<typeof findShopsByPhone>> }>> {
+  return adminAction("gateways.find", PERMISSIONS.CUSTOMERS_EDIT, async () => {
+    const { phone } = z.object({ phone: z.string().max(20) }).parse(input);
+    return { ok: true, shops: await findShopsByPhone(phone) };
   });
 }

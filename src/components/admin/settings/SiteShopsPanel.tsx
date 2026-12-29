@@ -8,7 +8,7 @@ import { ArrowLeftRight, MapPin, Search, Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmSheet } from "@/components/common/ConfirmSheet";
-import { moveShopsToSiteAction } from "@/server/actions/gateways";
+import { findShopsByPhoneAction, moveShopsToSiteAction } from "@/server/actions/gateways";
 import type { SiteShopRow } from "@/server/services/gateway-moves";
 
 type Tab = "area" | "site";
@@ -49,8 +49,34 @@ export function SiteShopsPanel({
   const [tab, setTab] = React.useState<Tab>(areaShops.length > 0 ? "area" : "site");
   const [query, setQuery] = React.useState("");
   const [picked, setPicked] = React.useState<Set<string>>(new Set());
+  // Shops found by mobile number (any city), shown on top of the area list.
+  const [found, setFound] = React.useState<SiteShopRow[]>([]);
+  const [phone, setPhone] = React.useState("");
+  const [finding, setFinding] = React.useState(false);
 
-  const rows = tab === "area" ? areaShops : siteShops;
+  async function findByPhone(e: React.FormEvent) {
+    e.preventDefault();
+    if (finding) return;
+    setFinding(true);
+    const res = await findShopsByPhoneAction({ phone });
+    setFinding(false);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    const others = res.shops.filter((x) => x.gatewayId !== gatewayId);
+    if (res.shops.length === 0) toast.error("No shop has that mobile number.");
+    else if (others.length === 0) toast.info(`That shop is already on ${siteName}.`);
+    else {
+      setFound((prev) => [...others, ...prev.filter((p) => !others.some((o) => o.id === p.id))]);
+      setPicked((prev) => new Set([...prev, ...others.map((o) => o.id)]));
+    }
+  }
+
+  const rows =
+    tab === "area"
+      ? [...found, ...areaShops.filter((a) => !found.some((f) => f.id === a.id))]
+      : siteShops;
   const q = query.trim().toLowerCase();
   const shown = q
     ? rows.filter((r) => `${r.businessName} ${r.contactName} ${r.city ?? ""}`.toLowerCase().includes(q))
@@ -130,6 +156,22 @@ export function SiteShopsPanel({
           ? `Shops whose city is one of ${siteName}'s area cities but which signed up on the main site. They see main-site rates until you move them.`
           : `Shops that belong to ${siteName}. They sign in at ${siteHost} and see its rates.`}
       </p>
+
+      {tab === "area" ? (
+        <form onSubmit={findByPhone} className="flex gap-2">
+          <Input
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            inputMode="tel"
+            placeholder="Any shop by mobile number, e.g. 98765 43210"
+            aria-label="Find a shop by mobile number"
+            maxLength={20}
+          />
+          <Button type="submit" variant="outline" disabled={finding || phone.replace(/\D/g, "").length < 10} className="shrink-0">
+            {finding ? "Finding…" : "Find"}
+          </Button>
+        </form>
+      ) : null}
 
       {rows.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-center">
