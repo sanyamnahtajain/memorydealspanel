@@ -35,6 +35,8 @@ export const listProductsInputSchema = z.object({
   stockStatus: stockStatusSchema.optional(),
   /** Only products whose MAIN photo is too small to look sharp. */
   smallPhoto: z.boolean().optional(),
+  /** Only active products still missing a hand-set price on this site (gateway id). */
+  siteMissing: objectIdSchema.optional(),
   sort: productSortSchema.default("newest"),
   page: z.number().int().positive().default(1),
   take: z.number().int().positive().max(PAGE_SIZES.max).default(PAGE_SIZES.admin),

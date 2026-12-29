@@ -358,7 +358,7 @@ export function GatewayForm({
 
       <Section
         title="Rates on this site"
-        hint="Products without a rule keep the normal rate. The most specific rule wins: one product beats its brand."
+        hint="Products without a rule keep the normal rate. The most specific rule wins: one product beats its brand. A hand-set price for one product is set under Prices below (product page, Bulk edit or Excel) and always wins."
       >
         <ul className="space-y-3">
           {f.rules.map((r, i) => {

@@ -38,6 +38,14 @@ export default async function AdminImportPage() {
           title="Import"
           description="Bulk-add products from a spreadsheet, or attach product photos in one pass by naming each file after its product id or SKU."
         />
+        <details className="rounded-lg border border-border bg-muted/30 px-4 py-3 text-sm">
+          <summary className="cursor-pointer font-medium">Site prices (for example Faridabad) in a sheet</summary>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
+            <li>Add a column named after the site, like &ldquo;Faridabad price&rdquo;, in rupees. Each filled cell sets that site&rsquo;s price for the row&rsquo;s SKU.</li>
+            <li>An empty cell leaves the price as it is. &ldquo;-&rdquo; or 0 removes it.</li>
+            <li>Products with variants are priced per variant SKU. A sheet with only SKU and site-price columns changes prices only.</li>
+          </ul>
+        </details>
         <ImportTabs />
       </div>
     </AdminShell>

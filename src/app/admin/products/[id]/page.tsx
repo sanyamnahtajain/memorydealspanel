@@ -27,6 +27,8 @@ import {
   toEditorVariants,
   type PersistedVariant,
 } from "@/components/admin/products/variants";
+import { getSitePricesForProduct } from "@/server/services/site-prices";
+import { SitePricesEditor } from "@/components/admin/site-prices/SitePricesEditor";
 import {
   AuditLogPreview,
   AuditLogPreviewSkeleton,
@@ -123,7 +125,17 @@ export default async function EditProductPage({
     notFound();
   }
 
-  const profile = await getSellerTaxProfile();
+  const [profile, allSitePrices] = await Promise.all([
+    getSellerTaxProfile(),
+    // Never let site prices take the editor down.
+    getSitePricesForProduct(row.id).catch((error) => {
+      console.error("[products/edit] site prices failed:", error);
+      return [];
+    }),
+  ]);
+  // A team member limited to some sites sees only those sites.
+  const ownSites = viewer.gatewayIds ?? [];
+  const sitePrices = ownSites.length > 0 ? allSitePrices.filter((s) => ownSites.includes(s.gatewayId)) : allSitePrices;
 
   // Names for the allocation allow-list chips (ids alone can't render).
   const rawAllocation = parseAllocation(row.allocation);
@@ -211,6 +223,8 @@ export default async function EditProductPage({
             parentId: c.parentId,
           }))}
         />
+
+        <SitePricesEditor productId={priced.id} sites={sitePrices} />
 
         {/* Who bought this — the follow-up panel (orders filtered to this
             product, notify buyers, WhatsApp each shop). Streams in behind a

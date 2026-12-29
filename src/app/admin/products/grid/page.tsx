@@ -16,6 +16,8 @@ import { Button } from "@/components/ui/button";
 import { ProductGrid } from "@/components/admin/products-grid/ProductGrid";
 import { GridSkeleton } from "@/components/admin/products-grid/GridSkeleton";
 import { toProductRow } from "@/components/admin/products-grid/adapters";
+import { withSiteFields } from "@/components/admin/products-grid/siteColumns";
+import { loadGridSiteColumns } from "@/server/services/site-prices";
 
 export const metadata: Metadata = {
   title: "Bulk edit — MemoryDeals Admin",
@@ -34,7 +36,14 @@ export const dynamic = "force-dynamic";
  * inline autosave, paste, fill, bulk ops — flows through the DealSheet engine
  * and the `saveProductField` action.
  */
-export default async function AdminProductsGridPage() {
+export default async function AdminProductsGridPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = await searchParams;
+  const rawFilter = Array.isArray(sp.siteMissing) ? sp.siteMissing[0] : sp.siteMissing;
+  const siteFilter = rawFilter && /^[a-f0-9]{24}$/.test(rawFilter) ? rawFilter : null;
   const viewer = await getViewer();
   if (!isAdmin(viewer)) {
     redirect("/admin/login");
@@ -63,7 +72,7 @@ export default async function AdminProductsGridPage() {
 
         <div className="min-h-0 flex-1">
           <Suspense fallback={<GridSkeleton />}>
-            <GridData viewer={viewer} />
+            <GridData viewer={viewer} siteFilter={siteFilter} />
           </Suspense>
         </div>
       </div>
@@ -77,15 +86,24 @@ export default async function AdminProductsGridPage() {
  * admin-only DAL plus the category / brand / tax context the editable columns
  * need, projects them into grid rows, and hands them to the client grid.
  */
-async function GridData({ viewer }: { viewer: ViewerContext }) {
-  const [products, categories, brands, taxProfile] = await Promise.all([
+async function GridData({ viewer, siteFilter }: { viewer: ViewerContext; siteFilter: string | null }) {
+  const [products, categories, brands, taxProfile, allSites] = await Promise.all([
     listForAdminGrid(viewer, { all: true }),
     listAll(viewer),
     listActiveBrands(),
     getSellerTaxProfile(),
+    // Site price columns are extra: a failure here must not hide the grid.
+    loadGridSiteColumns().catch((error) => {
+      console.error("[products/grid] site columns failed:", error);
+      return [];
+    }),
   ]);
 
-  const rows = products.map(toProductRow);
+  // A team member limited to some sites edits only those sites' prices.
+  const own = isAdmin(viewer) ? (viewer.gatewayIds ?? []) : [];
+  const sites = own.length > 0 ? allSites.filter((s) => own.includes(s.gatewayId)) : allSites;
+  const missing = new Map(sites.map((s) => [s.gatewayId, new Set(s.missingProductIds)]));
+  const rows = products.map((p) => withSiteFields(toProductRow(p), sites, missing));
 
   return (
     <ProductGrid
@@ -93,6 +111,8 @@ async function GridData({ viewer }: { viewer: ViewerContext }) {
       categories={categories}
       brands={brands}
       gstEnabled={taxProfile.gstEnabled}
+      sites={sites.map((s) => ({ gatewayId: s.gatewayId, name: s.name }))}
+      initialSiteFilter={siteFilter}
     />
   );
 }

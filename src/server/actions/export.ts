@@ -1,6 +1,7 @@
 import * as XLSX from "xlsx";
 import { prisma } from "@/server/db";
 import { formatPaise } from "@/lib/money";
+import { activeSites, sitePriceHeader, sitePriceMaps } from "@/server/services/site-prices";
 
 /**
  * Catalog export assembly.
@@ -146,9 +147,21 @@ export interface CatalogWorkbook {
  * header row (see {@link HEADERS}) followed by one row per live product.
  */
 export async function buildCatalogWorkbook(): Promise<CatalogWorkbook> {
-  const rows = await loadCatalogRows();
-  const worksheet = XLSX.utils.json_to_sheet(rows, {
-    header: HEADERS as unknown as string[],
+  const [rows, sites] = await Promise.all([loadCatalogRows(), activeSites()]);
+  // One "<Site> price" column per active site, holding the hand-set price of
+  // each plain product (rupees; empty = none). Re-importing this sheet keeps
+  // them; variant products are priced per variant (use the site worklist).
+  const siteCols = sites.map((g) => ({ header: sitePriceHeader(g.name), prices: sitePriceMaps(g.priceRules).product }));
+  const withSites = rows.map((row) => {
+    const out: Record<string, string | number | null> = { ...row };
+    for (const c of siteCols) {
+      const p = c.prices.get(String(row.id));
+      out[c.header] = p == null ? "" : p / 100;
+    }
+    return out;
+  });
+  const worksheet = XLSX.utils.json_to_sheet(withSites, {
+    header: [...(HEADERS as unknown as string[]), ...siteCols.map((c) => c.header)],
   });
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, "Catalog");

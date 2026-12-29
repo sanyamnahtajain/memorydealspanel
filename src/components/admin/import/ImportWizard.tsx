@@ -44,6 +44,8 @@ import type {
 } from "@/server/services/import";
 import { ColumnMapper, type MapperField } from "./ColumnMapper";
 import { ImportPreviewGrid } from "./ImportPreviewGrid";
+import { SitePricePanel, siteChangeCount } from "./SitePricePanel";
+import type { PublicSitePricePlan } from "@/server/services/site-price-import";
 
 /* -------------------------------------------------------------------------- */
 /*  Wizard state                                                              */
@@ -58,6 +60,8 @@ interface UploadState {
   mapping: ColumnMapping;
   fields: MapperField[];
   droppedBlank: number;
+  /** "<Site> price" columns found in the sheet. */
+  siteColumns: Array<{ header: string; siteName: string }>;
 }
 
 const STEP_LABELS: Record<Step, string> = {
@@ -118,6 +122,8 @@ export function ImportWizard() {
   const [step, setStep] = React.useState<Step>(1);
   const [upload, setUpload] = React.useState<UploadState | null>(null);
   const [preview, setPreview] = React.useState<PreviewRow[] | null>(null);
+  const [sitePlan, setSitePlan] = React.useState<PublicSitePricePlan | null>(null);
+  const [siteOnly, setSiteOnly] = React.useState(false);
   const [summary, setSummary] = React.useState<CommitSummary | null>(null);
 
   const [busy, setBusy] = React.useState(false);
@@ -146,7 +152,11 @@ export function ImportWizard() {
         mapping: res.suggestedMapping,
         fields: res.fields,
         droppedBlank: res.droppedBlank,
+        siteColumns: res.siteColumns,
       });
+      if (res.siteColumns.length > 0) {
+        toast.info(`Site price column${res.siteColumns.length === 1 ? "" : "s"} found: ${res.siteColumns.map((c) => c.header).join(", ")}`);
+      }
       setPreview(null);
       setSummary(null);
       setStep(2);
@@ -211,6 +221,8 @@ export function ImportWizard() {
           return false;
         }
         setPreview(res.rows);
+        setSitePlan(res.sitePrices);
+        setSiteOnly(res.siteOnly);
         return true;
       } finally {
         setBusy(false);
@@ -272,18 +284,24 @@ export function ImportWizard() {
       const variantProducts =
         res.variantProductsCreated + res.variantProductsUpdated;
       const done = res.created + res.updated + variantProducts;
+      const sitePriceCount = res.sitePrices.reduce((n, x) => n + x.set + x.removed, 0);
       toast.success(
-        `Imported ${done} product${done === 1 ? "" : "s"}` +
+        (siteOnly
+          ? `Updated ${sitePriceCount} site price${sitePriceCount === 1 ? "" : "s"}`
+          : `Imported ${done} product${done === 1 ? "" : "s"}` +
+            (sitePriceCount ? ` and ${sitePriceCount} site price${sitePriceCount === 1 ? "" : "s"}` : "")) +
           (res.skipped.length ? `, ${res.skipped.length} skipped.` : "."),
       );
     } finally {
       setBusy(false);
     }
-  }, [upload]);
+  }, [upload, siteOnly]);
 
   const reset = React.useCallback(() => {
     setUpload(null);
     setPreview(null);
+    setSitePlan(null);
+    setSiteOnly(false);
     setSummary(null);
     setStep(1);
     if (inputRef.current) inputRef.current.value = "";
@@ -317,9 +335,19 @@ export function ImportWizard() {
   const committableCount =
     previewCounts.creates + previewCounts.updates + previewCounts.variants;
 
+  // A prices-only sheet (SKU + "<Site> price" columns, nothing else mapped)
+  // needs only the SKU column: it never creates or changes a product.
+  const sheetIsSiteOnly =
+    !!upload &&
+    upload.siteColumns.length > 0 &&
+    Object.entries(upload.mapping).every(([field, header]) => !header || field === "sku");
   const missingRequired = upload
-    ? upload.fields.some((f) => f.required && !upload.mapping[f.key])
+    ? sheetIsSiteOnly
+      ? !upload.mapping.sku
+      : upload.fields.some((f) => f.required && !upload.mapping[f.key])
     : true;
+  const siteCount = siteChangeCount(sitePlan);
+  const commitCount = siteOnly ? siteCount : committableCount + siteCount;
 
   /* ------------------------------- render -------------------------------- */
 
@@ -425,7 +453,21 @@ export function ImportWizard() {
       {step === 3 && upload && preview && (
         <div className="space-y-5">
           <FileBanner fileName={upload.fileName} rowCount={upload.rows.length} />
-          <ImportPreviewGrid rows={preview} onEditRow={onEditRow} />
+          {siteOnly ? (
+            <p className="text-sm text-muted-foreground">
+              Prices-only sheet: no product will be created or changed. Only the site prices below are saved.
+            </p>
+          ) : (
+            <ImportPreviewGrid rows={preview} onEditRow={onEditRow} />
+          )}
+          {sitePlan ? (
+            <SitePricePanel
+              title="Site prices in this sheet"
+              perSite={sitePlan.perSite}
+              unknownColumns={sitePlan.unknownColumns}
+              problems={sitePlan.problems}
+            />
+          ) : null}
           <div className="flex items-center justify-between gap-3">
             <Button
               type="button"
@@ -439,11 +481,13 @@ export function ImportWizard() {
             <Button
               type="button"
               onClick={commit}
-              disabled={busy || committableCount === 0}
+              disabled={busy || commitCount === 0}
             >
               {busy ? <Loader2Icon className="animate-spin" aria-hidden /> : null}
-              Import {committableCount} row
-              {committableCount === 1 ? "" : "s"}
+              {siteOnly
+                ? `Save ${siteCount} site price${siteCount === 1 ? "" : "s"}`
+                : `Import ${committableCount} row${committableCount === 1 ? "" : "s"}` +
+                  (siteCount > 0 ? ` + ${siteCount} site price${siteCount === 1 ? "" : "s"}` : "")}
             </Button>
           </div>
           {previewCounts.invalid > 0 && (
@@ -495,6 +539,13 @@ export function ImportWizard() {
               )}
             </div>
           </div>
+
+          <SitePricePanel
+            title="Site prices saved"
+            perSite={summary.sitePrices}
+            unknownColumns={summary.unknownSiteColumns}
+            problems={summary.sitePriceProblems}
+          />
 
           {summary.skipped.length > 0 && (
             <div className="space-y-3 rounded-xl border border-border">

@@ -1203,8 +1203,11 @@ export function collectErrorEntries(
  * "Capacity"/"Color" OPTION columns. It documents, in the file itself, how to
  * split a product into variants.
  */
-export function buildTemplateWorkbook(): Uint8Array {
-  const headers = IMPORT_COLUMNS.map((c) => c.label);
+export function buildTemplateWorkbook(siteNames: readonly string[] = []): Uint8Array {
+  // One "<Site> price" column per active site (e.g. "Faridabad price"); the
+  // import reads them as hand-set site prices (see services/site-price-import).
+  const siteHeaders = siteNames.map((n) => `${n.trim()} price`);
+  const headers = [...IMPORT_COLUMNS.map((c) => c.label), ...siteHeaders];
   // Single-product example: trailing "" leaves the variantOf column blank.
   const example = [
     "Kingston Fury 16GB DDR4",
@@ -1223,6 +1226,7 @@ export function buildTemplateWorkbook(): Uint8Array {
     "18", // GST rate % (blank ⇒ inherit)
     "false", // Tax inclusive? (blank ⇒ inherit the profile default)
     "", // Variant Of — blank ⇒ a plain single product
+    ...siteHeaders.map(() => ""), // Site price — blank ⇒ unchanged
   ];
   const ws = XLSX.utils.aoa_to_sheet([headers, example]);
 
@@ -1262,6 +1266,17 @@ export function buildTemplateWorkbook(): Uint8Array {
     noteRow,
   ]);
   XLSX.utils.book_append_sheet(wb, variantWs, "Variants example");
+
+  if (siteHeaders.length > 0) {
+    const help = XLSX.utils.aoa_to_sheet([
+      ["Site prices"],
+      [`Each "<Site> price" column (${siteHeaders.join(", ")}) sets that site's price for the row's SKU, in rupees.`],
+      ["Empty cell = leave the site price as it is.  \"-\" or 0 = remove it (the site's general rules apply again)."],
+      ["A product with variants is priced per variant: put the price on each variant's SKU row."],
+      ["A sheet with only a SKU column and site-price columns changes site prices only, never the products."],
+    ]);
+    XLSX.utils.book_append_sheet(wb, help, "Site prices help");
+  }
 
   const out = XLSX.write(wb, { type: "array", bookType: "xlsx" });
   return new Uint8Array(out);

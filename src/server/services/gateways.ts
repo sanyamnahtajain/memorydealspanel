@@ -166,15 +166,22 @@ export type GatewayEditData = {
   rules: GatewayRuleView[];
   teamAdminIds: string[];
   shopCount: number;
+  /** Hand-set product / variant prices on this site (not shown on the form). */
+  sitePriceCount: number;
 };
 
 /** Everything the edit page needs for one gateway (null id = a new one). */
 export async function loadGatewayForEdit(id: string | null): Promise<GatewayEditData> {
-  if (!id) return { gateway: null, rules: [], teamAdminIds: [], shopCount: 0 };
+  if (!id) return { gateway: null, rules: [], teamAdminIds: [], shopCount: 0, sitePriceCount: 0 };
   const row = await prisma.gateway.findUnique({ where: { id } });
-  if (!row) return { gateway: null, rules: [], teamAdminIds: [], shopCount: 0 };
+  if (!row) return { gateway: null, rules: [], teamAdminIds: [], shopCount: 0, sitePriceCount: 0 };
   const g = toGatewayRecord(row);
-  const ids = (scope: string) => g.priceRules.filter((r) => r.scope === scope && r.targetId).map((r) => r.targetId!);
+  // Hand-set prices for single products / variants live on each product page,
+  // the bulk-edit grid and the Excel import (services/site-prices); a site can
+  // hold thousands of them, so the site form shows only the general rules and
+  // saveGateway keeps the hand-set prices untouched.
+  const formRules = g.priceRules.filter((r) => !isHandSetPrice(r));
+  const ids = (scope: string) => formRules.filter((r) => r.scope === scope && r.targetId).map((r) => r.targetId!);
   const [brands, categories, products, variants, team, shopCount] = await Promise.all([
     prisma.brand.findMany({ where: { id: { in: ids("brand") } }, select: { id: true, name: true } }),
     prisma.category.findMany({ where: { id: { in: ids("category") } }, select: { id: true, name: true } }),
@@ -196,7 +203,8 @@ export async function loadGatewayForEdit(id: string | null): Promise<GatewayEdit
     gateway: g,
     teamAdminIds: team.map((a) => a.id),
     shopCount,
-    rules: g.priceRules.map((r) => {
+    sitePriceCount: g.priceRules.length - formRules.length,
+    rules: formRules.map((r) => {
       const t = r.targetId ? label.get(r.targetId) : undefined;
       return {
         id: r.id,
@@ -212,6 +220,11 @@ export async function loadGatewayForEdit(id: string | null): Promise<GatewayEdit
 }
 
 export class GatewaySaveError extends Error {}
+
+/** A fixed price on one product or variant: managed outside the site form. */
+export function isHandSetPrice(r: GatewayPriceRule): boolean {
+  return r.kind === "fixed" && (r.scope === "product" || r.scope === "variant") && !!r.targetId;
+}
 
 /**
  * Create or update a gateway from the admin form (already parsed by
@@ -253,8 +266,14 @@ export async function saveGateway(
     };
   });
   // Round-trip through the parser so only rules the price engine accepts are stored.
-  const stored = parsePriceRules(priceRules);
-  if (stored.length !== priceRules.length) throw new GatewaySaveError("One of the price rules is not valid.");
+  const formStored = parsePriceRules(priceRules);
+  if (formStored.length !== priceRules.length) throw new GatewaySaveError("One of the price rules is not valid.");
+  // Keep the hand-set product / variant prices (not shown on the form), unless
+  // the form itself now carries a rule for that same product or variant.
+  const formTargets = new Set(formStored.filter((r) => r.targetId).map((r) => `${r.scope}:${r.targetId}`));
+  const existing = id ? await prisma.gateway.findUnique({ where: { id }, select: { priceRules: true } }) : null;
+  const handSet = parsePriceRules(existing?.priceRules).filter((r) => isHandSetPrice(r) && !formTargets.has(`${r.scope}:${r.targetId}`));
+  const stored = [...handSet, ...formStored];
 
   const data = {
     name: form.name,

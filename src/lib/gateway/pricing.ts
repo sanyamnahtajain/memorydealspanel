@@ -41,8 +41,8 @@ function matches(rule: GatewayPriceRule, t: PriceTarget): boolean {
   }
 }
 
-/** The rule that decides this item's price, or null when it keeps the normal rate. */
-export function pickRule(rules: GatewayPriceRule[], t: PriceTarget): GatewayPriceRule | null {
+/** Linear scan: the reference behaviour, and the fast path for short lists. */
+function pickRuleScan(rules: GatewayPriceRule[], t: PriceTarget): GatewayPriceRule | null {
   let best: GatewayPriceRule | null = null;
   for (const r of rules) {
     if (!matches(r, t)) continue;
@@ -50,6 +50,62 @@ export function pickRule(rules: GatewayPriceRule[], t: PriceTarget): GatewayPric
   }
   return best;
 }
+
+/**
+ * A site can carry one fixed price per product or variant, so its rule list
+ * grows with the catalogue (thousands of rules). Pricing a 2,000-item list
+ * with a linear scan per item is millions of comparisons, so long lists get a
+ * lookup index built once per rules array (rules arrays are never mutated in
+ * place: every save parses a fresh array). Same answer as the scan: the most
+ * specific scope wins, and within one scope the later rule wins.
+ */
+type RuleIndex = {
+  length: number;
+  all: GatewayPriceRule | null;
+  brand: Map<string, GatewayPriceRule>;
+  category: Map<string, GatewayPriceRule>;
+  product: Map<string, GatewayPriceRule>;
+  variant: Map<string, GatewayPriceRule>;
+};
+
+const INDEX_FROM = 24;
+const indexes = new WeakMap<GatewayPriceRule[], RuleIndex>();
+
+function buildIndex(rules: GatewayPriceRule[]): RuleIndex {
+  const idx: RuleIndex = {
+    length: rules.length,
+    all: null,
+    brand: new Map(),
+    category: new Map(),
+    product: new Map(),
+    variant: new Map(),
+  };
+  for (const r of rules) {
+    if (r.scope === "all") idx.all = r;
+    else if (r.targetId) idx[r.scope].set(r.targetId, r); // later rule overwrites
+  }
+  return idx;
+}
+
+/** The rule that decides this item's price, or null when it keeps the normal rate. */
+export function pickRule(rules: GatewayPriceRule[], t: PriceTarget): GatewayPriceRule | null {
+  if (rules.length < INDEX_FROM) return pickRuleScan(rules, t);
+  let idx = indexes.get(rules);
+  if (!idx || idx.length !== rules.length) {
+    idx = buildIndex(rules);
+    indexes.set(rules, idx);
+  }
+  return (
+    (t.variantId ? idx.variant.get(t.variantId) : undefined) ??
+    idx.product.get(t.productId) ??
+    (t.categoryId ? idx.category.get(t.categoryId) : undefined) ??
+    (t.brandId ? idx.brand.get(t.brandId) : undefined) ??
+    idx.all
+  );
+}
+
+/** Test hook: the plain scan, so the index can be checked against it. */
+export const __pickRuleScan = pickRuleScan;
 
 /** Round paise to the nearest `rupees` rupees (0 or less = keep exact paise). */
 export function roundPaise(paise: number, rupees: number): number {

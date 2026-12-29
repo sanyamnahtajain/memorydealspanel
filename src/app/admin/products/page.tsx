@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { gatewayById } from "@/server/services/gateways";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -100,13 +101,15 @@ export default async function AdminProductsPage({
     status: statusParsed.success ? statusParsed.data : undefined,
     stockStatus: stockParsed.success ? stockParsed.data : undefined,
     smallPhoto: first(params.photo) === "small" || undefined,
+    siteMissing: /^[a-f0-9]{24}$/.test(first(params.siteMissing) ?? "") ? first(params.siteMissing) : undefined,
     sort: sortParsed.success ? (sortParsed.data as ProductSort) : "newest",
     page: Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1,
   };
 
-  const [categories, listResult] = await Promise.all([
+  const [categories, listResult, missingSite] = await Promise.all([
     listAll(viewer),
     listProductsAction(listInput),
+    listInput.siteMissing ? gatewayById(listInput.siteMissing) : Promise.resolve(null),
   ]);
 
   const categoryName = new Map(categories.map((c) => [c.id, c.name]));
@@ -123,7 +126,8 @@ export default async function AdminProductsPage({
     Boolean(listInput.search) ||
     Boolean(listInput.categoryId) ||
     Boolean(listInput.status) ||
-    Boolean(listInput.smallPhoto);
+    Boolean(listInput.smallPhoto) ||
+    Boolean(listInput.siteMissing);
   const smallPhotoOnly = Boolean(listInput.smallPhoto);
 
   return (
@@ -154,6 +158,20 @@ export default async function AdminProductsPage({
         />
 
         <ProductFilters categories={categories} />
+
+        {listInput.siteMissing ? (
+          <div className="-mt-3 flex flex-wrap items-center gap-2 text-sm">
+            <span className="rounded-md bg-amber-500/15 px-2 py-1 font-medium text-amber-700 dark:text-amber-400">
+              Showing active products missing a {missingSite?.name ?? "site"} price ({total}).
+            </span>
+            <Link href={`/admin/products/grid?siteMissing=${listInput.siteMissing}`} className="font-medium text-primary hover:underline">
+              Fill them in Bulk edit
+            </Link>
+            <Link href="/admin/products" className="font-medium text-primary hover:underline">
+              Show all
+            </Link>
+          </div>
+        ) : null}
 
         {/* Photo quality worklist (owner: "photos have to be of good quality"). */}
         <div className="-mt-3 flex flex-wrap items-center gap-2 text-sm">

@@ -1,5 +1,6 @@
 "use server";
 
+import { getSiteCoverage } from "@/server/services/site-prices";
 import { revalidatePath } from "next/cache";
 import { resetSwrCache } from "@/server/cache/swr";
 import { resetSearchIndex } from "@/server/storefront/search-index";
@@ -404,6 +405,11 @@ export async function listProductsAction(
         ? { images: { some: { isPrimary: true, width: { lt: SMALL_PHOTO_EDGE }, height: { lt: SMALL_PHOTO_EDGE } } } }
         : {}),
     };
+
+    if (params.siteMissing) {
+      const coverage = await getSiteCoverage(params.siteMissing);
+      where.id = { in: coverage?.missingProductIds ?? [] };
+    }
 
     if (params.search) {
       where.OR = [

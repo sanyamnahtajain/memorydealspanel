@@ -10,6 +10,8 @@ import { PageHeader } from "@/components/common";
 import { GatewayForm, type GatewayFormInitial } from "@/components/admin/settings/GatewayForm";
 import { SiteShopsPanel } from "@/components/admin/settings/SiteShopsPanel";
 import { listAreaShopsOnMainSite, listShopsOnSite } from "@/server/services/gateway-moves";
+import { getSiteCoverage } from "@/server/services/site-prices";
+import { SitePricesCard } from "@/components/admin/site-prices/SitePricesCard";
 
 export const metadata: Metadata = {
   title: "Site — MemoryDeals Admin",
@@ -59,7 +61,17 @@ export default async function AdminSitePage({ params }: { params: Promise<{ id: 
   if (!isNew && !data.gateway) notFound();
 
   const g = data.gateway;
-  const [areaShops, siteShops] = g ? await Promise.all([listAreaShopsOnMainSite(g.id), listShopsOnSite(g.id)]) : [[], []];
+  const [areaShops, siteShops, coverage] = g
+    ? await Promise.all([
+        listAreaShopsOnMainSite(g.id),
+        listShopsOnSite(g.id),
+        // A counting failure must never take the settings page down.
+        getSiteCoverage(g.id).catch((error) => {
+          console.error("[sites] coverage failed:", error);
+          return null;
+        }),
+      ])
+    : [[], [], null];
   const initial: GatewayFormInitial = g
     ? {
         name: g.name,
@@ -110,6 +122,7 @@ export default async function AdminSitePage({ params }: { params: Promise<{ id: 
           codeOwners={codeOwners}
           shopCount={data.shopCount}
         />
+        {g ? <SitePricesCard gatewayId={g.id} siteName={g.name} coverage={coverage} /> : null}
         {g ? (
           <section className="rounded-xl border bg-card p-4 sm:p-5">
             <h2 className="font-heading text-base font-semibold">Shops on this site</h2>
