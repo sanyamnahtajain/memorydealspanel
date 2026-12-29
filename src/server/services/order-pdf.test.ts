@@ -109,15 +109,25 @@ const BILLED: OrderPdfData = {
   },
 };
 
+/** How many images the first page draws (the masthead logo). */
+async function firstPageImageCount(bytes: Uint8Array): Promise<number> {
+  const { PDFDocument, PDFDict, PDFName } = await import("pdf-lib");
+  const doc = await PDFDocument.load(bytes);
+  const res = doc.getPages()[0].node.Resources();
+  const xo = res?.lookup(PDFName.of("XObject"));
+  return xo instanceof PDFDict ? xo.keys().length : 0;
+}
+
 describe("renderOrderPdf", () => {
   it("renders the estimate layout with masthead, party, lines, total and words", async () => {
     const bytes = await renderOrderPdf(DATA);
     expect(bytes[0]).toBe(0x25); // %PDF
     const text = pdfText(bytes);
-    // Masthead is exactly two lines by owner request: the document type and
-    // the short name.
+    // Masthead: the black & white TMD monogram (an image) beside the store
+    // name over the document type.
     expect(text).toContain("ESTIMATE");
-    expect(text).toContain("TMD");
+    expect(text).toContain("THE MEMORY DEALS");
+    expect(await firstPageImageCount(bytes)).toBe(1);
     // The shop's phone and postal address were deliberately removed from it.
     expect(text).not.toContain("088827");
     expect(text).not.toContain("HUDA Market");
@@ -235,7 +245,8 @@ describe("renderOrderPdf", () => {
     const bytes = await renderOrderPdf(DATA, "A5");
     expect(bytes[0]).toBe(0x25); // %PDF
     const text = pdfText(bytes);
-    expect(text).toContain("TMD");
+    expect(text).toContain("THE MEMORY DEALS");
+    expect(await firstPageImageCount(bytes)).toBe(1);
     expect(text).toContain("Khan Communication");
     expect(text).toContain("Seven Hundred Fifty Only");
   });

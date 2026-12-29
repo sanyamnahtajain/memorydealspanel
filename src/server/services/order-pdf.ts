@@ -1,7 +1,8 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 
 import { prisma } from "@/server/db";
-import { APP_SHORT } from "@/lib/constants";
+import { APP_NAME, APP_SHORT } from "@/lib/constants";
+import { PRINT_LOGO_ASPECT, PRINT_LOGO_PNG_BASE64 } from "@/server/assets/print-logo";
 import { orderPayablePaise, type OrderItemSnapshot } from "@/server/services/orders";
 import { attachmentUrlPrefix } from "@/lib/requirement-notes";
 import { publicBaseOrEmpty } from "@/server/storage/r2";
@@ -331,6 +332,9 @@ export async function renderOrderPdf(
   const helv = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
 
+  // The black & white TMD monogram (printer-friendly; see print-logo.ts).
+  const logo = await doc.embedPng(Buffer.from(PRINT_LOGO_PNG_BASE64, "base64"));
+
   const pages: PDFPage[] = [];
   let page = doc.addPage([dim.w, dim.h]);
   pages.push(page);
@@ -448,12 +452,32 @@ export async function renderOrderPdf(
       // removed deliberately — this goes to buyers who already have the shop's
       // contact details, and the shorter masthead leaves more of the sheet for
       // the goods.
-      text(heading, M, 9, helv, MUTED, "center", W);
-      y -= 16;
-      text(APP_SHORT.toUpperCase(), M, 21, bold, INK, "center", W);
-      y -= 12;
-      hline(y);
-      y -= 15;
+      // Lockup: the black & white TMD monogram, then the store name over the
+      // document title, centred as one group. (The old two stacked lines —
+      // "ESTIMATE" over a big "TMD" — sat 16pt apart and touched.)
+      const logoH = dim.w > 500 ? 34 : 28;
+      const logoW = logoH * PRINT_LOGO_ASPECT;
+      const nameSize = dim.w > 500 ? 14 : 12;
+      const name = winAnsiSafe(APP_NAME.toUpperCase());
+      const title = winAnsiSafe(heading.toUpperCase());
+      const textW = Math.max(bold.widthOfTextAtSize(name, nameSize), helv.widthOfTextAtSize(title, 8.5));
+      const gap = 10;
+      const groupX = M + (W - (logoW + gap + 0.8 + gap + textW)) / 2;
+      const headTop = y;
+      page.drawImage(logo, { x: groupX, y: headTop - logoH, width: logoW, height: logoH });
+      // Thin divider between the mark and the words.
+      const divX = groupX + logoW + gap;
+      page.drawLine({ start: { x: divX, y: headTop - 3 }, end: { x: divX, y: headTop - logoH + 3 }, thickness: 0.8, color: INK });
+      const textX = divX + 0.8 + gap;
+      y = headTop - logoH / 2 + 1.5;
+      text(name, textX, nameSize, bold, INK);
+      y = headTop - logoH / 2 - 10.5;
+      text(title, textX, 8.5, helv, MUTED);
+      // A strong rule with a hairline under it.
+      y = headTop - logoH - 9;
+      page.drawLine({ start: { x: M, y }, end: { x: dim.w - M, y }, thickness: 1.6, color: INK });
+      page.drawLine({ start: { x: M, y: y - 2.6 }, end: { x: dim.w - M, y: y - 2.6 }, thickness: 0.4, color: INK });
+      y -= 17;
       // Party / bill meta block: two independent columns from the same top —
       // the buyer on the left, the bill facts on the right — so adding a fact
       // on one side never shifts the other.

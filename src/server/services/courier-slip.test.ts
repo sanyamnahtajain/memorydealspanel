@@ -133,6 +133,16 @@ describe("courier slip: every order and customer detail (owner, 29 Dec)", () => 
     expect(await slipFitScale(long, "A4")).toBe(1);
   });
 
+  it("carries the black & white TMD logo and store name in a band at the top", async () => {
+    const { PDFDocument, PDFDict, PDFName } = await import("pdf-lib");
+    for (const size of ["label", "A4"] as const) {
+      const bytes = await renderCourierSlip(FULL, size);
+      expect(pdfText(bytes)).toContain("THE MEMORY DEALS");
+      const xo = (await PDFDocument.load(bytes)).getPages()[0].node.Resources()?.lookup(PDFName.of("XObject"));
+      expect(xo instanceof PDFDict ? xo.keys().length : 0).toBe(1);
+    }
+  });
+
   it("prints non-Latin text as ? without failing", async () => {
     const bytes = await renderCourierSlip({ ...FULL, shipping: { ...FULL.shipping, address: "शॉप नं 5, Sector 15" } });
     expect(Buffer.from(bytes).subarray(0, 5).toString()).toBe("%PDF-");

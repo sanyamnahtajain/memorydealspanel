@@ -1,6 +1,8 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 
 import { prisma } from "@/server/db";
+import { APP_NAME } from "@/lib/constants";
+import { PRINT_LOGO_ASPECT, PRINT_LOGO_PNG_BASE64 } from "@/server/assets/print-logo";
 import { getShippingSettings } from "@/server/services/store-settings";
 import {
   courierLabel,
@@ -13,7 +15,8 @@ import {
  * Courier slip (owner request, 27 Dec 2026): the delivery address the shop
  * gave at checkout, printed large enough to stick on a parcel.
  *
- *   ORDER #…                                   SITE (when not the main site)
+ *   [TMD monogram] THE MEMORY DEALS            SITE (when not the main site)
+ *   ORDER #…
  *   date + time · items · pieces
  *   TO   shop name / name / address / landmark / city / state / PIN
  *        mobile · alternate · GSTIN (when the shop has one)
@@ -187,13 +190,26 @@ async function drawSlip(
     page.drawLine({ start: { x: margin, y }, end: { x: margin + boxW, y }, thickness: 0.8, color: ink });
   };
 
-  // Header: ORDER #… (+ site on the right), then date/time · items · pieces.
-  text(`ORDER #${data.orderNumber}`, left, 11 * scale, bold);
+  // Brand band: the black & white TMD monogram + store name, the site on the
+  // right (when not the main site). 1-bit friendly for thermal printers.
+  const logo = await doc.embedPng(Buffer.from(PRINT_LOGO_PNG_BASE64, "base64"));
+  const logoH = 20 * scale;
+  const logoW = logoH * PRINT_LOGO_ASPECT;
+  const bandTop = boxTop - 8 * scale;
+  page.drawImage(logo, { x: left, y: bandTop - logoH, width: logoW, height: logoH });
+  y = bandTop - logoH / 2 - 3.2 * scale;
+  text(APP_NAME.toUpperCase(), left + logoW + 8 * scale, 9.5 * scale, bold);
   if (data.siteName) {
     const site = slipSafe(data.siteName.toUpperCase());
     const sw = bold.widthOfTextAtSize(site, 10 * scale);
     text(site, margin + boxW - 10 - sw, 10 * scale, bold);
   }
+  y = bandTop - logoH - 6 * scale;
+  page.drawLine({ start: { x: margin, y }, end: { x: margin + boxW, y }, thickness: 1.4, color: ink });
+  y -= 15 * scale;
+
+  // Order: ORDER #…, then date/time · items · pieces.
+  text(`ORDER #${data.orderNumber}`, left, 11 * scale, bold);
   y -= 13 * scale;
   const counts = [
     slipDateTime(data.placedAt),
