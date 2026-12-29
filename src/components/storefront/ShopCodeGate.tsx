@@ -235,7 +235,7 @@ export function ShopCodeGate({
                 setError(null);
                 setOtherSite(null);
               }}
-              className="h-10 text-center font-medium tracking-widest uppercase"
+              className="h-11 text-center font-medium tracking-widest uppercase placeholder:tracking-normal placeholder:normal-case md:h-10"
             />
           </div>
 
@@ -264,7 +264,7 @@ export function ShopCodeGate({
             </p>
           ) : null}
 
-          <Button type="submit" size="lg" disabled={submitting} className="w-full">
+          <Button type="submit" size="lg" disabled={submitting} className="h-11 w-full text-base md:h-10 md:text-sm">
             {submitting ? (
               <Loader2Icon className="animate-spin" aria-hidden />
             ) : null}

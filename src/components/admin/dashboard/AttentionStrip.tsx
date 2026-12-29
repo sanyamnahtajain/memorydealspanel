@@ -24,7 +24,7 @@ export interface AttentionItem {
 export function AttentionStrip({ items }: { items: AttentionItem[] }) {
   return (
     <nav aria-label="Needs attention" className="-mx-4 sm:mx-0">
-      <ul className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-4 [&::-webkit-scrollbar]:hidden">
+      <ul className="flex snap-x snap-mandatory scroll-px-4 gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-4 [&::-webkit-scrollbar]:hidden">
         {items.map((item) => (
           <li key={item.key} className="w-[12.5rem] shrink-0 snap-start sm:w-auto">
             <Link

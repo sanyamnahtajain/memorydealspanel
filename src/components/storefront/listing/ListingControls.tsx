@@ -104,7 +104,7 @@ function MobileControls({ sort, onSort, canSortPrice }: ListingControlsProps) {
         render={
           <button
             type="button"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-[13px] font-medium text-foreground outline-none transition-[background-color,border-color,transform] hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.97] md:h-9 md:px-3.5 md:text-sm"
+            className="hit-44 inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-[13px] font-medium text-foreground outline-none transition-[background-color,border-color,transform] hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.97] md:h-9 md:px-3.5 md:text-sm"
           >
             <ArrowUpDown className="size-3.5" aria-hidden />
             Sort

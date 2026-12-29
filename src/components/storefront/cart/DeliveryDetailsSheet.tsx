@@ -243,7 +243,7 @@ function DeliveryForm({
   const missingCount = Object.values(errors).filter(Boolean).length;
 
   return (
-    <form onSubmit={submit} noValidate className={cn("flex flex-col", inSheet ? "min-h-0 flex-1" : "gap-3")}>
+    <form onSubmit={submit} noValidate className={cn("flex flex-col [&_input:not([type=checkbox]):not([type=radio]):not([type=hidden])]:h-11 md:[&_input:not([type=checkbox]):not([type=radio]):not([type=hidden])]:h-9", inSheet ? "min-h-0 flex-1" : "gap-3")}>
       <Fields inSheet={inSheet}>
       <div className="grid gap-3 sm:grid-cols-2">
         {field("shopName", "Shop name", (

@@ -242,7 +242,9 @@ export function StorefrontShell({
       {/* ——— Sticky condensing header ——— */}
       <header
         className={cn(
-          "sticky top-0 z-40 bg-background/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl supports-backdrop-filter:bg-background/75 transition-shadow duration-200",
+          // Solid, not see-through + blur: easier to read over busy product
+          // photos and much cheaper to scroll on low-end phones.
+          "sticky top-0 z-40 bg-background pt-[env(safe-area-inset-top)] transition-shadow duration-200",
           condensed ? "shadow-[0_1px_0_0_var(--border)]" : "shadow-none"
         )}
       >
@@ -451,7 +453,7 @@ export function StorefrontShell({
       {/* ——— Mobile bottom tab bar ——— exactly the 5 storefrontNav items. */}
       <nav
         aria-label="Primary"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-foreground/8 bg-background/92 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl supports-backdrop-filter:bg-background/80 md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-foreground/8 bg-background pb-[env(safe-area-inset-bottom)] md:hidden"
       >
         {/* Winter: snow lying on top of the tab bar. */}
         <SnowDrift variant="pile" className="md-tabbar-snow pointer-events-none absolute inset-x-0 bottom-full" />

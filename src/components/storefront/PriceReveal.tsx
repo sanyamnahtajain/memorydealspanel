@@ -21,7 +21,7 @@ import { formatPaise } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 const SIZE_CLASSES = {
-  sm: { price: "text-base", mrp: "text-xs", badge: "text-[0.65rem] px-1.5 py-0.5" },
+  sm: { price: "text-base", mrp: "text-xs", badge: "text-xs px-1.5 py-0.5" },
   md: { price: "text-xl", mrp: "text-sm", badge: "text-xs px-1.5 py-0.5" },
   lg: { price: "text-3xl", mrp: "text-base", badge: "text-xs px-2 py-0.5" },
 } as const;
@@ -112,7 +112,9 @@ export function PriceReveal({
           {discount !== null ? (
             <span
               className={cn(
-                "inline-flex w-fit shrink-0 items-center rounded-full border border-success/25 bg-success/10 font-medium text-success",
+                // Darker green than the token: the token on its 10% tint was 3.7:1 at
+                // small sizes; this reads at ≥ 4.5:1 in both themes.
+                "inline-flex w-fit shrink-0 items-center rounded-full border border-success/25 bg-success/10 font-semibold text-emerald-800 dark:text-emerald-300",
                 sizes.badge,
               )}
             >

@@ -206,7 +206,7 @@ export function ProductCard({
       <div className="@container flex flex-1 flex-col px-2.5 pt-2 pb-2.5 sm:px-3 sm:pt-2.5 sm:pb-3">
         {isPlaceholderBrand(brandName) ? (
           // Same height as a brand line, so names stay level across a row.
-          <span aria-hidden className="text-[10px] sm:text-[11px]">
+          <span aria-hidden className="text-xs">
             &nbsp;
           </span>
         ) : product.brandRef ? (
@@ -214,10 +214,10 @@ export function ProductCard({
             name={product.brandRef.name}
             slug={product.brandRef.slug}
             asLink={false}
-            className="text-[10px] tracking-[0.12em] sm:text-[11px]"
+            className="text-xs tracking-[0.08em]"
           />
         ) : brandName ? (
-          <span className="truncate text-[10px] font-medium tracking-[0.12em] text-muted-foreground uppercase sm:text-[11px]">
+          <span className="truncate text-xs font-medium tracking-[0.08em] text-muted-foreground uppercase">
             {brandName}
           </span>
         ) : null}
@@ -227,7 +227,13 @@ export function ProductCard({
           {product.name}
         </h3>
         {packLine ?? snippet ? (
-          <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground sm:text-xs">
+          <p
+            className={cn(
+              "mt-0.5 line-clamp-1",
+              // The trade minimum is a buying decision: 13px semibold.
+              packLine ? "text-[13px] font-semibold text-foreground/75" : "text-xs text-muted-foreground",
+            )}
+          >
             {packLine ?? snippet}
           </p>
         ) : null}

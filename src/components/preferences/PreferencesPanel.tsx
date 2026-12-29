@@ -73,7 +73,7 @@ function Segmented<T extends string | number>({
             aria-label={option.label}
             onClick={() => onChange(option.value)}
             className={cn(
-              "relative flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-95",
+              "relative flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-full px-3 md:min-h-8 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-95",
               selected
                 ? "text-foreground"
                 : "text-muted-foreground hover:text-foreground"
@@ -133,7 +133,7 @@ function Switch({ checked, onChange, label }: SwitchProps) {
       aria-label={label}
       onClick={() => onChange(!checked)}
       className={cn(
-        "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-transparent p-0.5 outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+        "hit-44 relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-transparent p-0.5 outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
         checked ? "bg-primary" : "bg-muted-foreground/30"
       )}
     >

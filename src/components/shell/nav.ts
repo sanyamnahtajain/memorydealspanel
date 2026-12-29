@@ -43,6 +43,8 @@ export interface NavItem {
    * light up for every descendant route).
    */
   exact?: boolean
+  /** Sub-paths that belong elsewhere and must NOT light this item up. */
+  notWithin?: readonly string[]
 }
 
 /** Badge counts keyed by `NavItem.href` (e.g. `{ "/admin/requests": 3 }`). */
@@ -54,7 +56,8 @@ export const storefrontNav: readonly NavItem[] = [
   { label: "Categories", href: "/categories", icon: LayoutGrid },
   { label: "Brands", href: "/brands", icon: Tag },
   { label: "Search", href: "/search", icon: Search },
-  { label: "Account", href: "/account", icon: CircleUserRound },
+  // The cart lives under /account but isn't "Account" to a shopper.
+  { label: "Account", href: "/account", icon: CircleUserRound, notWithin: ["/account/cart"] },
 ] as const
 
 /** Admin surface — primary destinations (mobile bottom tabs + sidebar). */
@@ -145,6 +148,7 @@ export const adminMoreSections: readonly {
  * everything else also matches nested routes ("/admin/products/123").
  */
 export function isNavItemActive(item: NavItem, pathname: string): boolean {
+  if (item.notWithin?.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return false
   if (item.exact) return pathname === item.href
   return pathname === item.href || pathname.startsWith(`${item.href}/`)
 }

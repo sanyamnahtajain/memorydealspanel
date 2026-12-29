@@ -65,7 +65,7 @@ export function GstViewToggle({
             aria-pressed={active}
             onClick={() => choose(opt.key)}
             className={cn(
-              "rounded-md px-2.5 py-1 transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+              "min-h-9 rounded-md px-3 py-1 transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:min-h-0 md:px-2.5",
               active
                 ? "bg-background text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground",

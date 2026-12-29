@@ -7,6 +7,8 @@ import { ChevronRight, ShoppingCart } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { CART_COUNT_EVENT } from "./CartBadge"
+import { ensureCartLinesPrimed, useCartProductCount } from "./cart-lines-store"
+import { cartSummaryLabel } from "./cart-summary-label"
 
 /**
  * Blinkit's floating cart bar: once the cart has something in it, a solid
@@ -43,6 +45,13 @@ export function CartDock({ initialCount }: { initialCount: number | undefined })
   const quiet = QUIET_PREFIXES.some((p) => pathname === p || pathname.startsWith(p))
   const visible = initialCount !== undefined && count > 0 && !quiet
 
+  // Products vs pieces: the count above is pieces; the lines store knows how
+  // many products. Loaded once per session, only when the bar is up.
+  const productCount = useCartProductCount()
+  React.useEffect(() => {
+    if (visible) ensureCartLinesPrimed()
+  }, [visible])
+
   // While the bar is up it is the ONLY thing floating on a phone: the
   // WhatsApp button steps aside (its in-data-[cart-dock=on] variant). The
   // page always keeps room at its end for one floating control (StorefrontShell).
@@ -76,7 +85,7 @@ export function CartDock({ initialCount }: { initialCount: number | undefined })
           <ShoppingCart aria-hidden className="size-[18px]" />
         </span>
         <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">
-          {count} {count === 1 ? "item" : "items"} in cart
+          {cartSummaryLabel(count, productCount)}
         </span>
         <span className="inline-flex items-center gap-0.5 text-[14px] font-bold">
           View cart

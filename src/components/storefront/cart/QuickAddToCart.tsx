@@ -137,7 +137,7 @@ export function QuickAddToCart({
         disabled={pending}
         onClick={add}
         className={cn(
-          "inline-flex h-9 min-w-[4.25rem] items-center justify-center rounded-lg border border-primary bg-primary/[0.06] px-3 text-[13px] font-bold tracking-wide text-primary outline-none transition-[background-color,transform] duration-150 hover:bg-primary/10 focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-95 disabled:opacity-70 md:h-8",
+          "hit-44 inline-flex h-10 min-w-[4.25rem] items-center justify-center rounded-lg border border-primary bg-primary/[0.06] px-3 text-[13px] font-bold tracking-wide text-primary outline-none transition-[background-color,transform] duration-150 hover:bg-primary/10 focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-95 disabled:opacity-70 md:h-8",
           className,
         )}
       >
@@ -155,7 +155,7 @@ export function QuickAddToCart({
         e.stopPropagation();
       }}
       className={cn(
-        "inline-flex h-9 items-center rounded-lg bg-primary text-primary-foreground shadow-sm md:h-8",
+        "inline-flex h-10 items-center rounded-lg bg-primary text-primary-foreground shadow-sm md:h-8",
         pending && "opacity-90",
         className,
       )}
@@ -164,7 +164,7 @@ export function QuickAddToCart({
         type="button"
         aria-label={qty - step < minQty ? "Remove from cart" : "Decrease quantity"}
         onClick={decrement}
-        className="inline-flex h-full w-8 items-center justify-center rounded-l-lg outline-none transition-colors hover:bg-black/10 focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-black/15"
+        className="hit-44 inline-flex h-full w-9 items-center justify-center rounded-l-lg md:w-8 outline-none transition-colors hover:bg-black/10 focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-black/15"
       >
         <Minus aria-hidden className="size-3.5" strokeWidth={3} />
       </button>
@@ -175,7 +175,7 @@ export function QuickAddToCart({
         type="button"
         aria-label="Increase quantity"
         onClick={increment}
-        className="inline-flex h-full w-8 items-center justify-center rounded-r-lg outline-none transition-colors hover:bg-black/10 focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-black/15"
+        className="hit-44 inline-flex h-full w-9 items-center justify-center rounded-r-lg md:w-8 outline-none transition-colors hover:bg-black/10 focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-black/15"
       >
         <Plus aria-hidden className="size-3.5" strokeWidth={3} />
       </button>

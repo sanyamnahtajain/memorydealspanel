@@ -132,6 +132,7 @@ export function CartLineRow({
             <Button
               variant="ghost"
               size="icon-sm"
+              className="hit-44 size-9 md:size-7"
               onClick={() => onRemove(line)}
               aria-label={`Remove ${line.name}`}
             >
@@ -243,6 +244,7 @@ export function CartLineRow({
             <Button
               variant="ghost"
               size="icon-sm"
+              className="hit-44 size-9 md:size-7"
               disabled={
                 !canOrder ||
                 busy ||
@@ -277,6 +279,7 @@ export function CartLineRow({
             <Button
               variant="ghost"
               size="icon-sm"
+              className="hit-44 size-9 md:size-7"
               disabled={
                 !canOrder ||
                 busy ||
@@ -305,7 +308,7 @@ export function CartLineRow({
                 <p className="text-sm font-semibold text-foreground tabular-nums">
                   {formatPaise(line.lineTotalPaise ?? 0)}
                 </p>
-                <p className="text-[0.7rem] text-muted-foreground tabular-nums">
+                <p className="text-xs text-muted-foreground tabular-nums">
                   {formatPaise(line.unitPricePaise)} each
                 </p>
                 {line.gstRateBps != null ? (

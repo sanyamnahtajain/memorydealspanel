@@ -129,7 +129,7 @@ export function ActiveFilterChips({
           type="button"
           onClick={chip.onRemove}
           className={cn(
-            "group inline-flex max-w-[16rem] items-center gap-1.5 rounded-full border border-border bg-card py-1 pr-2 pl-3 text-xs font-medium text-foreground outline-none transition-colors",
+            "hit-44 group inline-flex min-h-8 max-w-[16rem] items-center gap-1.5 rounded-full border border-border bg-card py-1 pr-2 pl-3 text-xs font-medium text-foreground outline-none transition-colors",
             "hover:border-primary/40 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50",
           )}
         >

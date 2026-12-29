@@ -439,6 +439,23 @@ html[data-md-busy] body {
 
 /* Horizontal rails fade ONLY at an edge where they continue off-screen — a
    faded edge with nothing behind it reads as a cropped card. */
+/* A finger-sized (44px) touch area around a small control on touch screens,
+   without changing how big it looks. */
+@utility hit-44 {
+  position: relative;
+  @media (pointer: coarse) {
+    &::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+  }
+}
+
 @utility rail-fade-x {
   mask-image: linear-gradient(
     to right,

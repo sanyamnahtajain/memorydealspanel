@@ -44,7 +44,7 @@ export function BrandShowcase({
       aria-label="Brands"
       className={cn(
         // Phones: 2-row snap rail bleeding into the 16px gutters.
-        "-mx-4 grid snap-x snap-proximity auto-cols-[7rem] grid-flow-col grid-rows-2 gap-2.5 overflow-x-auto scroll-smooth px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        "-mx-4 grid snap-x snap-proximity scroll-px-4 auto-cols-[7rem] grid-flow-col grid-rows-2 gap-2.5 overflow-x-auto scroll-smooth px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
         // md+: grid, no scrolling.
         "md:mx-0 md:grid-flow-row md:auto-cols-auto md:grid-cols-6 md:grid-rows-none md:gap-3 md:overflow-visible md:px-0 md:pb-0",
         className,
@@ -54,21 +54,25 @@ export function BrandShowcase({
         <li key={brand.id} className="snap-start md:min-w-0">
           <Link href={`/b/${brand.slug}`} prefetch={false} className={tile}>
             {brand.logo ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={catalogImageUrl(brand.logo, 160)}
-                alt=""
-                className="h-8 w-auto max-w-20 object-contain mix-blend-multiply md:h-9 md:max-w-24"
-                loading="lazy"
-              />
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={catalogImageUrl(brand.logo, 160)}
+                  alt=""
+                  className="h-8 w-auto max-w-20 object-contain mix-blend-multiply md:h-9 md:max-w-24"
+                  loading="lazy"
+                />
+                <span className="w-full truncate text-xs font-medium text-foreground/85 group-hover:text-foreground">
+                  {brandName(brand.name)}
+                </span>
+              </>
             ) : (
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 font-heading text-sm font-bold text-primary">
-                {brand.name.charAt(0).toUpperCase()}
+              // No logo yet: the name as a clean wordmark (a letter in a
+              // circle read as a placeholder).
+              <span className="line-clamp-2 w-full font-heading text-sm font-semibold tracking-tight text-foreground">
+                {brandName(brand.name)}
               </span>
             )}
-            <span className="w-full truncate text-xs font-medium text-foreground/85 group-hover:text-foreground">
-              {brandName(brand.name)}
-            </span>
           </Link>
         </li>
       ))}

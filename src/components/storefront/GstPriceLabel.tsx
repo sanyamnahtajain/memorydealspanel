@@ -27,7 +27,7 @@ import type { PublicTaxMeta, PricedTaxBreakdown } from "@/server/dto/product";
 import type { GstView } from "@/server/prefs/gst-view";
 
 const SIZE_CLASSES = {
-  sm: "text-[0.65rem]",
+  sm: "text-xs",
   md: "text-xs",
   lg: "text-sm",
 } as const;

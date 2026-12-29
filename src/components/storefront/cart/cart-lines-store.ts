@@ -19,6 +19,8 @@ type LineKey = string;
 const lineQty = new Map<LineKey, number>();
 let version = 0;
 let primeStarted = false;
+/** True once the store holds the server's full line list (not just local edits). */
+let primed = false;
 const listeners = new Set<() => void>();
 
 function key(productId: string, variantId: string | null | undefined): LineKey {
@@ -45,6 +47,7 @@ export function primeCartLines(
 ): void {
   lineQty.clear();
   for (const e of entries) lineQty.set(key(e.productId, e.variantId), e.quantity);
+  primed = true;
   emit();
 }
 
@@ -101,4 +104,19 @@ export function useCartLineQty(productId: string, variantId: string | null | und
     void v;
     return lineQty.get(key(productId, variantId)) ?? 0;
   }, [productId, variantId, v]);
+}
+
+/**
+ * Distinct products in the cart (variants of one product count once), or
+ * null until the store has been primed from the server.
+ */
+export function useCartProductCount(): number | null {
+  const v = React.useSyncExternalStore(subscribe, getVersion, getVersion);
+  return React.useMemo(() => {
+    void v;
+    if (!primed) return null;
+    const products = new Set<string>();
+    for (const [k, qty] of lineQty) if (qty > 0) products.add(k.slice(0, k.indexOf(":")));
+    return products.size;
+  }, [v]);
 }
