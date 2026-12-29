@@ -890,25 +890,8 @@ html[data-md-busy] body {
 [data-shell="storefront"]:has([data-bottom-dock]) .md-tabbar-snow { display: none; }
 
 /*
- * ── India reach map ─────────────────────────────────────────────────────────
- * A slow pulse on the busiest states' dots (main-site delivery map).
- * Decoration only — reduced motion (OS or the in-app setting) stops it.
- */
-@keyframes md-pride-ping {
-  0% { transform: scale(0.6); opacity: 0.7; }
-  80%, 100% { transform: scale(1.9); opacity: 0; }
-}
-.md-pride-ping { animation: md-pride-ping 2.4s cubic-bezier(0, 0, 0.2, 1) infinite; transform-box: fill-box; transform-origin: center; }
-@media (prefers-reduced-motion: reduce) {
-  .md-pride-ping { animation: none; }
-}
-[data-reduce-motion="true"] .md-pride-ping {
-  animation: none !important;
-}
-
-/*
  * ── Gradient detailing (owner request, 29 Dec 2026) ────────────────────────
- * Used by the city-pride and India-reach sections and the shop-code hero only.
+ * Used by the city-pride section and the shop-code hero only.
  * Built from the brand tokens so the storefront green / admin blue both work,
  * light and dark. Headline gradients stay within the accent's dark range
  * (large text, WCAG AA 3:1 against the page in both themes).
