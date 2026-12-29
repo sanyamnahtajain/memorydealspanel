@@ -73,7 +73,7 @@ import {
   type ProfileTaxDefaults,
 } from "@/lib/tax-inherit";
 import { getSellerTaxProfile } from "@/server/services/tax-profile";
-import { shippingDetailsSchema, type ShippingDetails } from "@/lib/shipping";
+import { shippingDetailsSchema, shippingIssueMessage, type ShippingDetails } from "@/lib/shipping";
 
 /**
  * Orders service — the anti-cheat heart of Cart & Orders (Phase 12).
@@ -1356,7 +1356,7 @@ async function placeOrderLocked(
     const settings = await getShippingSettings();
     if (settings.enabled) {
       const parsed = input.shipping
-        ? shippingDetailsSchema(settings.couriers).safeParse(input.shipping)
+        ? shippingDetailsSchema(settings.couriers, settings.required).safeParse(input.shipping)
         : null;
       if (!parsed) {
         return {
@@ -1370,7 +1370,7 @@ async function placeOrderLocked(
         return {
           ok: false,
           error: "shipping",
-          message: parsed.error.issues[0]?.message ?? "Please fill in the delivery details.",
+          message: shippingIssueMessage(parsed.error.issues),
           excluded: cart.blockedLines,
         };
       }

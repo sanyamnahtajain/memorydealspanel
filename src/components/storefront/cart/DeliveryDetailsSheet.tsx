@@ -40,17 +40,29 @@ import { useIsMobile } from "@/components/common/use-is-mobile";
 import { cn } from "@/lib/utils";
 import {
   INDIAN_STATES,
+  NO_EXTRA_REQUIRED,
   shippingDetailsSchema,
   type ShippingDetails,
+  type ShippingRequired,
 } from "@/lib/shipping";
 
 export interface DeliveryStep {
   couriers: string[];
   chargeNote: string;
+  /**
+   * The store's "required fields" switches (Settings › Courier details).
+   * Left out by the admin's own order editor: nothing extra is required there.
+   */
+  required?: ShippingRequired;
   initial: ShippingDetails;
 }
 
 type Errors = Partial<Record<keyof ShippingDetails, string>>;
+
+/** On-screen order, so "scroll to the first problem" means the top-most one. */
+const FIELD_ORDER: Array<keyof ShippingDetails> = [
+  "shopName", "customerName", "address", "landmark", "city", "pin", "state", "mobile", "altMobile", "courier",
+];
 
 export function DeliveryDetailsSheet({
   open,
@@ -147,7 +159,14 @@ function DeliveryForm({
 }) {
   const [d, setD] = React.useState<ShippingDetails>(step.initial);
   const [errors, setErrors] = React.useState<Errors>({});
-  const schema = React.useMemo(() => shippingDetailsSchema(step.couriers), [step.couriers]);
+  const required = step.required ?? NO_EXTRA_REQUIRED;
+  // Rebuilt when the store's rules change (the cart refreshes after a refusal),
+  // so the next tap checks the same rules the server does.
+  const schema = React.useMemo(
+    () => shippingDetailsSchema(step.couriers, required),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [step.couriers, required.landmark, required.altMobile, required.courier],
+  );
   // Report what was typed to the owner after render (never during it), so a
   // closed sheet reopens with the shop's typing.
   const initial = step.initial;
@@ -171,8 +190,8 @@ function DeliveryForm({
         if (k && !next[k]) next[k] = issue.message;
       }
       setErrors(next);
-      // Bring the first problem into view on a small screen.
-      const first = Object.keys(next)[0];
+      // Bring the top-most problem into view on a small screen.
+      const first = FIELD_ORDER.find((k) => next[k]) ?? Object.keys(next)[0];
       if (first) {
         const el = document.getElementById(`ship-${first}`);
         el?.focus();
@@ -192,7 +211,13 @@ function DeliveryForm({
     <div className={cn("space-y-1.5", opts.className)}>
       <Label htmlFor={`ship-${k}`}>
         {label}
-        {opts.optional ? <span className="font-normal text-muted-foreground"> (optional)</span> : null}
+        {opts.optional ? (
+          <span className="font-normal text-muted-foreground"> (optional)</span>
+        ) : (
+          <span className="text-destructive" aria-hidden>
+            {" "}*
+          </span>
+        )}
       </Label>
       {input}
       {errors[k] ? (
@@ -203,11 +228,19 @@ function DeliveryForm({
     </div>
   );
 
+  const isOptional = (k: keyof ShippingDetails) =>
+    (k === "landmark" && !required.landmark) ||
+    (k === "altMobile" && !required.altMobile) ||
+    (k === "courier" && !required.courier);
+
   const aria = (k: keyof ShippingDetails) => ({
     id: `ship-${k}`,
+    "aria-required": !isOptional(k) || undefined,
     "aria-invalid": Boolean(errors[k]) || undefined,
     "aria-describedby": errors[k] ? `ship-${k}-err` : undefined,
   });
+
+  const missingCount = Object.values(errors).filter(Boolean).length;
 
   return (
     <form onSubmit={submit} noValidate className={cn("flex flex-col", inSheet ? "min-h-0 flex-1" : "gap-3")}>
@@ -236,7 +269,7 @@ function DeliveryForm({
 
       {field("landmark", "Landmark", (
         <Input {...aria("landmark")} value={d.landmark} onChange={(e) => set("landmark", e.target.value)} maxLength={120} placeholder="Near…" />
-      ), { optional: true })}
+      ), { optional: isOptional("landmark") })}
 
       <div className="grid grid-cols-2 gap-3">
         {field("city", "City", (
@@ -272,8 +305,8 @@ function DeliveryForm({
           <Input {...aria("mobile")} value={d.mobile} onChange={(e) => set("mobile", e.target.value)} inputMode="tel" autoComplete="tel" maxLength={16} />
         ))}
         {field("altMobile", "Alternate mobile", (
-          <Input {...aria("altMobile")} value={d.altMobile} onChange={(e) => set("altMobile", e.target.value)} inputMode="tel" maxLength={16} placeholder="Optional" />
-        ))}
+          <Input {...aria("altMobile")} value={d.altMobile} onChange={(e) => set("altMobile", e.target.value)} inputMode="tel" maxLength={16} placeholder={isOptional("altMobile") ? "Optional" : "Another number"} />
+        ), { optional: isOptional("altMobile") })}
       </div>
 
       {field("courier", "Courier preference", (
@@ -293,7 +326,7 @@ function DeliveryForm({
             ))}
           </datalist>
         </>
-      ), { optional: true })}
+      ), { optional: isOptional("courier") })}
 
       {step.chargeNote ? (
         <div className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
@@ -305,6 +338,11 @@ function DeliveryForm({
       </Fields>
 
       <Submit inSheet={inSheet}>
+        {!serverError && missingCount > 0 ? (
+          <p role="alert" className="mb-2 rounded-lg border border-destructive/25 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {missingCount === 1 ? "1 field needs attention" : `${missingCount} fields need attention`} (marked in red).
+          </p>
+        ) : null}
         {serverError ? (
           <p role="alert" className="mb-2 rounded-lg border border-destructive/25 bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {serverError}

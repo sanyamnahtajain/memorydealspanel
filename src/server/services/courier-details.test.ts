@@ -27,7 +27,7 @@ const details = {
   state: "Rajasthan",
   pin: "302001",
   mobile: "9876543210",
-  altMobile: "",
+  altMobile: "9811112222",
   courier: "DTDC",
   courierOther: "",
 };
@@ -75,8 +75,14 @@ async function makeShop(gatewayId: string | null = null): Promise<string> {
   return c.id;
 }
 
-async function setShipping(enabled: boolean) {
-  const shipping = { ...DEFAULT_SHIPPING_SETTINGS, enabled, senderName: "The Memory Deals", senderPhone: "9999999999" };
+async function setShipping(enabled: boolean, required?: Partial<typeof DEFAULT_SHIPPING_SETTINGS.required>) {
+  const shipping = {
+    ...DEFAULT_SHIPPING_SETTINGS,
+    enabled,
+    senderName: "The Memory Deals",
+    senderPhone: "9999999999",
+    required: { ...DEFAULT_SHIPPING_SETTINGS.required, ...required },
+  };
   await prisma.storeSettings.upsert({
     where: { key: "default" },
     create: { key: "default", shipping },
@@ -143,14 +149,47 @@ describe("courier details at checkout", () => {
     expect(await prisma.cartItem.count({ where: { customerId: shop } })).toBe(1);
   });
 
-  it("takes any courier preference, or none, and still places the order", async () => {
+  it("takes any courier preference, or none when the team switched it to optional", async () => {
     await setShipping(true);
     const shop = await makeShop();
     const r = await placeOrder(shop, { shipping: { ...details, courier: "Gati" } });
     expect(r.ok).toBe(true);
+    await setShipping(true, { courier: false });
     const shop2 = await makeShop();
     const r2 = await placeOrder(shop2, { shipping: { ...details, courier: "" } });
     expect(r2.ok).toBe(true);
+  });
+
+  it("refuses a missing required field by name, and no order is made (Neeraj, 29 Dec)", async () => {
+    await setShipping(true);
+    for (const [field, label] of [
+      ["landmark", "Landmark"],
+      ["altMobile", "Alternate mobile"],
+      ["courier", "Courier preference"],
+    ] as const) {
+      const shop = await makeShop();
+      const r = await placeOrder(shop, { shipping: { ...details, [field]: "" } });
+      expect(r.ok).toBe(false);
+      if (r.ok) continue;
+      expect(r.error).toBe("shipping");
+      expect(r.message).toBe(`${label} is required.`);
+      expect(await prisma.order.count({ where: { customerId: shop } })).toBe(0);
+    }
+  });
+
+  it("refuses an alternate mobile that is the same as the mobile", async () => {
+    await setShipping(true);
+    const shop = await makeShop();
+    const r = await placeOrder(shop, { shipping: { ...details, altMobile: details.mobile } });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message).toMatch(/different number/);
+  });
+
+  it("places without landmark / alternate mobile / courier when all three are switched off", async () => {
+    await setShipping(true, { landmark: false, altMobile: false, courier: false });
+    const shop = await makeShop();
+    const r = await placeOrder(shop, { shipping: { ...details, landmark: "", altMobile: "", courier: "" } });
+    expect(r.ok).toBe(true);
   });
 
   it("still refuses an address without a valid PIN", async () => {

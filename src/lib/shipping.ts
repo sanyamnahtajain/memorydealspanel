@@ -37,7 +37,34 @@ export interface ShippingSettings {
   senderName: string;
   senderAddress: string;
   senderPhone: string;
+  /**
+   * Which of the "extra" delivery fields the shop MUST fill (Neeraj, 29 Dec:
+   * "everything we ask is mandatory, put a star, no skipping"). Address, city,
+   * PIN, state and mobile are always required; these three are the team's
+   * choice, so each is a switch in Settings › Courier details.
+   */
+  required: ShippingRequired;
 }
+
+/** The delivery fields whose "required" is an admin switch. */
+// A type (not an interface) so it stays assignable to Prisma's JSON input.
+export type ShippingRequired = {
+  landmark: boolean;
+  altMobile: boolean;
+  courier: boolean;
+};
+
+/** The team's ask (29 Dec): every field required. A store can switch any off. */
+export const DEFAULT_SHIPPING_REQUIRED: ShippingRequired = { landmark: true, altMobile: true, courier: true };
+
+/** Nothing extra required — the admin's own edits of an order (partial details are fine there). */
+export const NO_EXTRA_REQUIRED: ShippingRequired = { landmark: false, altMobile: false, courier: false };
+
+export const REQUIRED_FIELD_LABELS: Record<keyof ShippingRequired, string> = {
+  landmark: "Landmark",
+  altMobile: "Alternate mobile",
+  courier: "Courier preference",
+};
 
 export const MAX_COURIERS = 8;
 export const OTHER_COURIER = "Other";
@@ -50,6 +77,7 @@ export const DEFAULT_SHIPPING_SETTINGS: ShippingSettings = {
   senderName: "",
   senderAddress: "",
   senderPhone: "",
+  required: { ...DEFAULT_SHIPPING_REQUIRED },
 };
 
 const cleanLine = (max: number) =>
@@ -76,6 +104,16 @@ export const shippingSettingsSchema = z.object({
   senderName: cleanLine(80),
   senderAddress: z.string().trim().max(300),
   senderPhone: cleanLine(40),
+  // Missing in settings saved before 29 Dec → the defaults (all required);
+  // a partly-missing object keeps what it has and defaults the rest.
+  required: z
+    .object({
+      landmark: z.boolean().optional(),
+      altMobile: z.boolean().optional(),
+      courier: z.boolean().optional(),
+    })
+    .optional()
+    .transform((r): ShippingRequired => ({ ...DEFAULT_SHIPPING_REQUIRED, ...(r ?? {}) })),
 });
 
 /** Stored JSON → settings. Anything malformed falls back to the defaults. */
@@ -129,11 +167,45 @@ export function normalizeMobile(raw: string): string {
 
 const MOBILE_RE = /^[6-9]\d{9}$/;
 
+/** Shown under an empty required field. */
+export const REQUIRED_MESSAGE = "Required";
+
+const FIELD_LABELS: Record<keyof ShippingDetails, string> = {
+  shopName: "Shop name",
+  customerName: "Customer name",
+  address: "Full address",
+  landmark: "Landmark",
+  city: "City",
+  state: "State",
+  pin: "PIN code",
+  mobile: "Mobile",
+  altMobile: "Alternate mobile",
+  courier: "Courier preference",
+  courierOther: "Courier name",
+};
+
+/**
+ * One readable sentence for a refusal shown away from the field (the server's
+ * answer in the sheet footer): "Required" becomes "Landmark is required.".
+ */
+export function shippingIssueMessage(
+  issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }>,
+): string {
+  const first = issues[0];
+  if (!first) return "Please fill in the delivery details.";
+  const key = first.path[0] as keyof ShippingDetails | undefined;
+  if (first.message === REQUIRED_MESSAGE && key && FIELD_LABELS[key]) return `${FIELD_LABELS[key]} is required.`;
+  return first.message;
+}
+
 /**
  * Validation for the checkout form. `couriers` is the CURRENT admin list, so a
  * name that was removed meanwhile is refused instead of silently stored.
+ * `required` is the store's switches; leave it out for the admin's own edits
+ * (nothing extra required there). The same call runs in the shop's browser
+ * and on the server, so the server is the authority with the same rules.
  */
-export function shippingDetailsSchema(couriers: readonly string[]) {
+export function shippingDetailsSchema(couriers: readonly string[], required: ShippingRequired = NO_EXTRA_REQUIRED) {
 
   return z
     .object({
@@ -144,7 +216,9 @@ export function shippingDetailsSchema(couriers: readonly string[]) {
         .trim()
         .max(400)
         .pipe(z.string().min(10, "Enter the full address (shop no., street, area)")),
-      landmark: cleanLine(120).default(""),
+      landmark: required.landmark
+        ? cleanLine(120).default("").pipe(z.string().min(1, REQUIRED_MESSAGE).min(2, "Enter the landmark"))
+        : cleanLine(120).default(""),
       city: cleanLine(60).pipe(z.string().min(2, "Enter the city")),
       state: cleanLine(60).pipe(z.string().min(2, "Choose the state")),
       pin: z
@@ -155,16 +229,35 @@ export function shippingDetailsSchema(couriers: readonly string[]) {
         .string()
         .transform(normalizeMobile)
         .pipe(z.string().regex(MOBILE_RE, "Enter a 10-digit mobile number")),
-      altMobile: z
-        .string()
-        .default("")
-        .transform(normalizeMobile)
-        .pipe(z.string().refine((s) => s === "" || MOBILE_RE.test(s), "Enter a 10-digit mobile number or leave it empty")),
+      altMobile: required.altMobile
+        ? z
+            .string()
+            .default("")
+            .transform(normalizeMobile)
+            .pipe(z.string().min(1, REQUIRED_MESSAGE).regex(MOBILE_RE, "Enter a 10-digit mobile number"))
+        : z
+            .string()
+            .default("")
+            .transform(normalizeMobile)
+            .pipe(z.string().refine((s) => s === "" || MOBILE_RE.test(s), "Enter a 10-digit mobile number or leave it empty")),
       // Courier PREFERENCE, optional free text (Raghav, 29 Dec: "Courier
       // preference (e.g. DTDC, Delhivery, Anjani)"; the team decides). The
       // admin's courier list is only offered as suggestions.
-      courier: cleanLine(40).default(""),
+      courier: required.courier
+        ? cleanLine(40).default("").pipe(z.string().min(1, REQUIRED_MESSAGE))
+        : cleanLine(40).default(""),
       courierOther: cleanLine(40).default(""),
+    })
+    .superRefine((d, ctx) => {
+      // Cross-field checks only (they run once every field is valid). The
+      // "Required" checks live on the fields above, so a shop sees every
+      // missing field on the first tap, not one at a time.
+      if (required.altMobile && d.altMobile && d.altMobile === d.mobile) {
+        ctx.addIssue({ code: "custom", path: ["altMobile"], message: "Enter a different number from the mobile" });
+      }
+      if (required.courier && d.courier.toLowerCase() === OTHER_COURIER.toLowerCase() && !d.courierOther) {
+        ctx.addIssue({ code: "custom", path: ["courier"], message: REQUIRED_MESSAGE });
+      }
     })
     .transform((d) => {
       const typed = d.courier.toLowerCase() === OTHER_COURIER.toLowerCase() ? d.courierOther : d.courier;

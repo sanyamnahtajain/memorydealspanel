@@ -90,6 +90,7 @@ export default async function CartPage() {
         deliveryStep = {
           couriers: shipping.couriers,
           chargeNote: shipping.chargeNote,
+          required: shipping.required,
           initial: prefillShipping(parseStoredShipping(shop.shippingDetails), shop, shipping.couriers),
         };
       }

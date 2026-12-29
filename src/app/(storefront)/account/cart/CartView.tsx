@@ -560,9 +560,12 @@ export function CartView({
     }
     if (!("needsLogin" in result && result.needsLogin) && result.error === "shipping") {
       // Keep the form open with the server's reason (e.g. a courier that was
-      // just removed); everything typed stays.
+      // just removed, or a field the team has just made required); everything
+      // typed stays. Refresh so the form picks up the store's current rules
+      // (stars, required fields) for the next tap.
       setDeliveryError(result.message);
       setDeliveryOpen(true);
+      router.refresh();
       return;
     }
     if ("needsLogin" in result && result.needsLogin) {

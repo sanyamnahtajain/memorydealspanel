@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_SHIPPING_REQUIRED,
   DEFAULT_SHIPPING_SETTINGS,
+  NO_EXTRA_REQUIRED,
+  REQUIRED_MESSAGE,
   courierChoices,
   courierLabel,
   normalizeMobile,
@@ -9,6 +12,7 @@ import {
   prefillShipping,
   shippingAsText,
   shippingDetailsSchema,
+  shippingIssueMessage,
   shippingSettingsSchema,
 } from "./shipping";
 
@@ -61,6 +65,74 @@ describe("shippingDetailsSchema", () => {
   it("accepts an empty alternate mobile but not a wrong one", () => {
     expect(shippingDetailsSchema(couriers).safeParse({ ...good, altMobile: "" }).success).toBe(true);
     expect(shippingDetailsSchema(couriers).safeParse({ ...good, altMobile: "555" }).success).toBe(false);
+  });
+});
+
+describe("required fields (Neeraj, 29 Dec: everything mandatory, a star on each)", () => {
+  const all = DEFAULT_SHIPPING_REQUIRED;
+  const full = { ...good, landmark: "Near SBI", altMobile: "9811112222" };
+  const errorsOf = (input: unknown, req = all) => {
+    const r = shippingDetailsSchema(couriers, req).safeParse(input);
+    if (r.success) return {};
+    const out: Record<string, string> = {};
+    for (const i of r.error.issues) out[String(i.path[0])] ??= i.message;
+    return out;
+  };
+
+  it("defaults to all three required", () => {
+    expect(DEFAULT_SHIPPING_REQUIRED).toEqual({ landmark: true, altMobile: true, courier: true });
+    expect(shippingDetailsSchema(couriers, all).safeParse(full).success).toBe(true);
+  });
+
+  it("marks every missing field at once, even when another field is also wrong", () => {
+    const e = errorsOf({ ...good, pin: "12", landmark: "", altMobile: "", courier: "" });
+    expect(e).toMatchObject({ pin: expect.any(String), landmark: REQUIRED_MESSAGE, altMobile: REQUIRED_MESSAGE, courier: REQUIRED_MESSAGE });
+  });
+
+  it("treats spaces only as empty, and a missing key as empty", () => {
+    expect(errorsOf({ ...full, landmark: "   ", courier: "  " })).toMatchObject({ landmark: REQUIRED_MESSAGE, courier: REQUIRED_MESSAGE });
+    const { altMobile: _drop, ...noAlt } = full;
+    void _drop;
+    expect(errorsOf(noAlt)).toMatchObject({ altMobile: REQUIRED_MESSAGE });
+  });
+
+  it("checks a required alternate mobile: 10 digits, and not the same as the mobile", () => {
+    expect(errorsOf({ ...full, altMobile: "555" }).altMobile).toMatch(/10-digit/);
+    expect(errorsOf({ ...full, altMobile: "+91 98765 43210" }).altMobile).toMatch(/different number/);
+    expect(errorsOf({ ...full, altMobile: "098111-12222" })).toEqual({});
+  });
+
+  it("a legacy 'Other' courier with no name counts as empty", () => {
+    expect(errorsOf({ ...full, courier: "Other", courierOther: "" }).courier).toBe(REQUIRED_MESSAGE);
+    expect(shippingDetailsSchema(couriers, all).parse({ ...full, courier: "Other", courierOther: "Anjani" }).courier).toBe("Anjani");
+  });
+
+  it("each switch turns its field back to optional", () => {
+    const loose = { ...full, landmark: "", altMobile: "", courier: "" };
+    expect(errorsOf(loose, { ...all, landmark: false })).not.toHaveProperty("landmark");
+    expect(errorsOf(loose, { ...all, altMobile: false })).not.toHaveProperty("altMobile");
+    expect(errorsOf(loose, { ...all, courier: false })).not.toHaveProperty("courier");
+    expect(errorsOf(loose, NO_EXTRA_REQUIRED)).toEqual({});
+  });
+
+  it("the admin's own edits (no switches passed) require nothing extra", () => {
+    expect(shippingDetailsSchema(couriers).safeParse({ ...good, landmark: "", altMobile: "", courier: "" }).success).toBe(true);
+  });
+
+  it("server message names the field", () => {
+    const r = shippingDetailsSchema(couriers, all).safeParse({ ...full, landmark: "" });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(shippingIssueMessage(r.error.issues)).toBe("Landmark is required.");
+    expect(shippingIssueMessage([{ path: ["pin"], message: "Enter a 6-digit PIN code" }])).toBe("Enter a 6-digit PIN code");
+    expect(shippingIssueMessage([])).toBe("Please fill in the delivery details.");
+  });
+
+  it("settings saved before the switches existed parse to all required; a partial object keeps what it has", () => {
+    const old = { enabled: true, couriers: ["DTDC"], chargeNote: "", senderName: "", senderAddress: "", senderPhone: "" };
+    expect(parseShippingSettings(old).required).toEqual(all);
+    expect(parseShippingSettings({ ...old, required: { courier: false } }).required).toEqual({ ...all, courier: false });
+    expect(parseShippingSettings({ ...old, required: "junk" })).toEqual(DEFAULT_SHIPPING_SETTINGS);
+    expect(shippingSettingsSchema.parse(old).required).toEqual(all);
   });
 });
 

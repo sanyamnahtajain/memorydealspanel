@@ -10,7 +10,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { saveShippingSettingsAction } from "@/server/actions/store-settings";
-import { MAX_COURIERS, OTHER_COURIER, type ShippingSettings } from "@/lib/shipping";
+import {
+  MAX_COURIERS,
+  OTHER_COURIER,
+  REQUIRED_FIELD_LABELS,
+  type ShippingRequired,
+  type ShippingSettings,
+} from "@/lib/shipping";
+
+const SWITCHABLE: Array<keyof ShippingRequired> = ["landmark", "altMobile", "courier"];
 
 /**
  * Settings › Courier details. One switch turns the checkout step on; the
@@ -74,6 +82,31 @@ export function ShippingSettingsForm({ initial }: { initial: ShippingSettings })
           aria-label="Ask courier details before an order is placed"
         />
       </div>
+
+      <fieldset className="space-y-2 rounded-lg border p-3">
+        <legend className="px-1 text-sm font-medium">Required fields</legend>
+        <p className="text-xs text-muted-foreground">
+          Shop name, customer name, full address, city, PIN code, state and mobile are always required. Choose
+          which of these the shop must also fill before placing an order. Required fields show a red *.
+        </p>
+        <ul className="divide-y">
+          {SWITCHABLE.map((k) => (
+            <li key={k} className="flex items-center justify-between gap-4 py-2">
+              <span className="text-sm">{REQUIRED_FIELD_LABELS[k]}</span>
+              <span className="flex items-center gap-2">
+                <span className="w-16 text-right text-xs text-muted-foreground">
+                  {value.required[k] ? "Required" : "Optional"}
+                </span>
+                <Switch
+                  checked={value.required[k]}
+                  onCheckedChange={(v) => set("required", { ...value.required, [k]: v })}
+                  aria-label={`${REQUIRED_FIELD_LABELS[k]} is required`}
+                />
+              </span>
+            </li>
+          ))}
+        </ul>
+      </fieldset>
 
       <div className="space-y-2">
         <Label>Couriers shops can choose</Label>
