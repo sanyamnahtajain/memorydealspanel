@@ -32,6 +32,9 @@ import { UnapprovedOnly } from "@/components/storefront/home/UnapprovedOnly";
 import { CatalogCta } from "@/components/storefront/home/CatalogCta";
 import { RecentlyViewedRail } from "@/components/storefront/recently-viewed/RecentlyViewedRail";
 import { APP_NAME } from "@/lib/constants";
+import { currentGateway } from "@/server/auth/entry-gate";
+import { pickCityPride } from "@/lib/gateway/city-pride";
+import { CityPrideSection } from "@/components/storefront/pride/CityPride";
 
 export const metadata: Metadata = {
   title: `${APP_NAME} — Wholesale mobile accessories`,
@@ -110,8 +113,12 @@ function loadHomeData(): Promise<HomeData> {
 }
 
 export default async function HomePage() {
-  const { categories, brands, featured, bestSellers, heroBanners } =
-    await loadHomeData();
+  const [{ categories, brands, featured, bestSellers, heroBanners }, gateway] =
+    await Promise.all([loadHomeData(), currentGateway()]);
+  // A city site (e.g. Faridabad) shows what its city is proud of; the main
+  // site has no city list and shows nothing new. Price-free, same for every
+  // visitor of the host.
+  const pride = gateway ? pickCityPride(gateway.localCities) : null;
 
   const bestSellerItems: ProductCardItem[] = bestSellers.map((product) => ({
     product,
@@ -201,6 +208,9 @@ export default async function HomePage() {
             />
           )}
         </section>
+
+        {/* City pride — a city site only (owner request, 29 Dec 2026). */}
+        {pride ? <CityPrideSection pride={pride} /> : null}
 
         {/* Buy again — right after brands and categories (owner request).
             Renders nothing for logged-out visitors or a first order; the

@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+
+import { CITY_PRIDE, cityKey, joinCities, pickCityPride, type CityPrideEntry } from "./city-pride";
+
+describe("cityKey", () => {
+  it("treats Ballabgarh and Ballabhgarh as the same town", () => {
+    expect(cityKey("Ballabgarh")).toBe(cityKey("Ballabhgarh"));
+    expect(cityKey(" BALLABH-GARH ")).toBe(cityKey("ballabgarh"));
+  });
+});
+
+describe("pickCityPride", () => {
+  it("returns null for the main site and for unknown cities", () => {
+    expect(pickCityPride([])).toBeNull();
+    expect(pickCityPride(null)).toBeNull();
+    expect(pickCityPride(["Jaipur", "Pune"])).toBeNull();
+  });
+
+  it("matches the Faridabad site's cities, once each, in the site's order", () => {
+    const p = pickCityPride(["Faridabad", "Ballabgarh", "Ballabhgarh", "Palwal"]);
+    expect(p?.cities).toEqual(["Faridabad", "Ballabgarh"]);
+    expect(p?.title).toBe("Faridabad & Ballabgarh");
+  });
+
+  it("matches a city written with extra words", () => {
+    expect(pickCityPride(["NIT Faridabad"])?.cities).toEqual(["Faridabad"]);
+  });
+
+  it("does not match a too-short or empty name", () => {
+    expect(pickCityPride(["", "  ", "Fa"])).toBeNull();
+  });
+
+  it("interleaves cities so each shows up, and caps the count", () => {
+    const p = pickCityPride(["Faridabad", "Ballabgarh"], 4)!;
+    expect(p.places).toHaveLength(4);
+    expect(p.places.map((x) => x.id)).toEqual(["surajkund", "nahar-singh-palace", "industry", "ballabgarh-market"]);
+  });
+
+  it("never repeats a place and never exceeds what exists", () => {
+    const p = pickCityPride(["Faridabad", "Ballabgarh"], 50)!;
+    const ids = p.places.map((x) => x.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.length).toBe(CITY_PRIDE.reduce((n, e) => n + e.places.length, 0));
+  });
+
+  it("works with a new city added to the registry", () => {
+    const registry: CityPrideEntry[] = [
+      { city: "Palwal", places: [{ id: "p1", icon: "market", name: "Palwal market", line: "A line." }] },
+    ];
+    expect(pickCityPride(["Palwal"], 6, registry)?.places.map((x) => x.id)).toEqual(["p1"]);
+  });
+});
+
+describe("joinCities", () => {
+  it("joins names for a heading", () => {
+    expect(joinCities(["A"])).toBe("A");
+    expect(joinCities(["A", "B"])).toBe("A & B");
+    expect(joinCities(["A", "B", "C"])).toBe("A, B & C");
+  });
+});

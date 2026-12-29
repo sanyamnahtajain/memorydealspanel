@@ -5,7 +5,7 @@ import Image from "next/image";
 import { APP_NAME } from "@/lib/constants";
 import { ShopCodeGate } from "@/components/storefront/ShopCodeGate";
 import { SlabyBadge } from "@/components/slaby/SlabyMark";
-import { GateHeroHeader, GateHeroTiles, type GateSite } from "@/components/storefront/gate/GateHero";
+import { GateHeroHeader, type GateSite } from "@/components/storefront/gate/GateHero";
 
 /**
  * Client half of the wall: brand mark + the shared code card, centred on a
@@ -27,17 +27,19 @@ export function GatePageClient({
   /** This host's own site (e.g. Faridabad), or null on the main site. */
   site?: GateSite | null;
 }) {
-  // Phone: picture + welcome, then the code card, then the three tiles — the
-  // card stays near the top. Tablet/desktop: welcome + tiles on the left, the
-  // card on the right, centred in the viewport.
+  // Phone: picture + welcome, then the code card. Tablet/desktop: welcome on
+  // the left, the card on the right, centred in the viewport. (The three
+  // info tiles under the welcome were removed — owner request, 29 Dec 2026.)
   return (
-    <main className="min-h-dvh bg-background">
-      <div className="mx-auto grid min-h-dvh w-full max-w-5xl content-center gap-6 px-4 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] md:gap-x-10 md:gap-y-6 md:px-8 md:py-12 lg:gap-x-16">
-        <section className="md:col-start-1 md:row-start-1 md:self-end">
+    <main className="relative isolate min-h-dvh overflow-hidden bg-background">
+      {/* Soft brand-gradient backdrop (decorative). */}
+      <div aria-hidden className="md-aurora pointer-events-none absolute inset-0 -z-10 opacity-80" />
+      <div className="mx-auto grid min-h-dvh w-full max-w-5xl content-center gap-6 px-4 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] md:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] md:gap-x-10 md:px-8 md:py-12 lg:gap-x-16">
+        <section className="md:col-start-1 md:row-start-1 md:self-center">
           <GateHeroHeader site={site} />
         </section>
 
-        <section className="flex flex-col items-center gap-5 md:col-start-2 md:row-span-2 md:row-start-1 md:self-center">
+        <section className="flex flex-col items-center gap-5 md:col-start-2 md:row-start-1 md:self-center">
           <div className="flex flex-col items-center gap-2">
             <Image
               src="/brand/logo.png"
@@ -52,7 +54,7 @@ export function GatePageClient({
             </h1>
           </div>
 
-          <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-sm ring-1 ring-foreground/5 sm:p-6">
+          <div className="md-grad-border w-full max-w-sm rounded-2xl bg-card p-5 text-card-foreground shadow-sm ring-1 ring-foreground/5 sm:p-6">
             <ShopCodeGate onPassed={() => window.location.assign(destination)} />
           </div>
 
@@ -79,10 +81,6 @@ export function GatePageClient({
               Contact us
             </a>
           </p>
-        </section>
-
-        <section className="md:col-start-1 md:row-start-2 md:self-start">
-          <GateHeroTiles site={site} />
         </section>
       </div>
     </main>
