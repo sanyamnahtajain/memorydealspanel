@@ -17,7 +17,16 @@ import {
  * courier, with "Copy" (for courier booking sites / WhatsApp) and the printable
  * courier slip (4×6 label or on A4).
  */
-export function OrderShippingCard({ orderId, shipping }: { orderId: string; shipping: ShippingDetails }) {
+export function OrderShippingCard({
+  orderId,
+  shipping,
+  action,
+}: {
+  orderId: string;
+  shipping: ShippingDetails;
+  /** e.g. the team's Edit button (OrderShippingEditor). */
+  action?: React.ReactNode;
+}) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(shippingAsText(shipping));
@@ -42,6 +51,7 @@ export function OrderShippingCard({ orderId, shipping }: { orderId: string; ship
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          {action}
           <Button variant="outline" size="sm" onClick={copy}>
             <Copy className="size-4" /> Copy
           </Button>

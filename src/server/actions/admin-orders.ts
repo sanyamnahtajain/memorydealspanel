@@ -14,6 +14,9 @@ import { writeAudit } from "@/server/security/audit";
 import { notifyCustomer } from "@/server/notify/push";
 import { ORDER_STATUS_LABEL } from "@/components/storefront/orders/order-status";
 import { objectIdSchema } from "@/lib/schemas/shared";
+import { shippingDetailsSchema } from "@/lib/shipping";
+import { getShippingSettings } from "@/server/services/store-settings";
+import { refreshShopSummaries } from "@/server/services/shop-summary";
 import {
   canAdminEditOrder,
   orderEditInputSchema,
@@ -787,4 +790,54 @@ export async function searchProductsForOrderEditAction(
 export async function orderRevisionsForAdmin(orderId: string): Promise<OrderRevisionDTO[]> {
   const rows = await listOrderRevisions(orderId);
   return rows.map((r) => toOrderRevisionDTO(r, true));
+}
+
+/* ------------------------------------------------------------------ */
+/* Delivery details, filled or fixed by the team                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Admin order page › Delivery details › Add / Edit (Neeraj, 29 Dec: old
+ * orders have no PIN; "give them tools so there is no dependency on us").
+ * Validated with the same rules as the shop's own form, against the current
+ * courier list. Saved on the order (bill, courier slip) and on the shop, so
+ * its next order is filled in and later bills show the PIN too.
+ */
+export async function setOrderShippingAction(input: {
+  id: string;
+  details: unknown;
+}): Promise<ActionResult<{ id: string }>> {
+  return guarded<{ id: string }>(async () => {
+    const viewer = await resolveViewer();
+    assertAdmin(viewer);
+    await assertPermission(viewer, PERMISSIONS.CUSTOMERS_EDIT);
+
+    const id = objectIdSchema.parse(input.id);
+    await assertOrderInScope(viewer, id);
+    const { couriers } = await getShippingSettings();
+    const parsed = shippingDetailsSchema(couriers).safeParse(input.details);
+    if (!parsed.success) {
+      return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the delivery details." };
+    }
+    const order = await prisma.order.findUnique({ where: { id }, select: { customerId: true, shippingDetails: true } });
+    if (!order) return { ok: false, error: "Order not found." };
+
+    const details = { ...parsed.data };
+    await prisma.$transaction([
+      prisma.order.update({ where: { id }, data: { shippingDetails: details } }),
+      prisma.customer.update({ where: { id: order.customerId }, data: { shippingDetails: details } }),
+    ]);
+    await refreshShopSummaries([order.customerId]);
+
+    await writeAudit({
+      actorType: ACTOR,
+      actorId: viewer.adminId,
+      action: order.shippingDetails ? "order.shipping.edit" : "order.shipping.add",
+      entity: "Order",
+      entityId: id,
+      diff: { city: details.city, state: details.state, pin: details.pin, courier: details.courier },
+    });
+    revalidatePath(`/admin/orders/${id}`);
+    return { ok: true, id };
+  });
 }

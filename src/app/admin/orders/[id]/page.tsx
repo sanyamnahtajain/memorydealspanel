@@ -1,10 +1,11 @@
+import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import { orderInScope } from "@/server/auth/gateway-scope";
 import { notFound } from "next/navigation";
 import { after } from "next/server";
 
 import { requireAdminPage } from "@/server/auth/require-admin-page";
-import { assertPermission } from "@/server/auth/require-permission";
+import { assertPermission, can } from "@/server/auth/require-permission";
 import { PERMISSIONS } from "@/lib/permissions";
 import { writeAudit } from "@/server/security/audit";
 import { getOrder } from "@/server/services/admin-orders";
@@ -15,6 +16,11 @@ import { PageHeader } from "@/components/common";
 import { OrderDetailPanel } from "@/components/admin/orders/OrderDetailPanel";
 import { OrderPdfDownloadButton } from "@/components/admin/orders/OrderPdfDownloadButton";
 import { OrderShippingCard } from "@/components/admin/orders/OrderShippingCard";
+import { OrderShippingEditor } from "@/components/admin/orders/OrderShippingEditor";
+import { MapPin } from "lucide-react";
+import { prisma } from "@/server/db";
+import { OTHER_COURIER, parseStoredShipping, type ShippingDetails } from "@/lib/shipping";
+import { getShippingSettings } from "@/server/services/store-settings";
 import type { OrderDetailDTO } from "@/server/actions/admin-orders";
 import { orderRevisionsForAdmin } from "@/server/actions/admin-orders";
 import { canAdminEditOrder } from "@/lib/order-edits";
@@ -157,6 +163,35 @@ export default async function AdminOrderDetailPage({
     billing: toOrderBillingView(detail.billing, detail.orderNumber),
   };
 
+  // Delivery details: the team can add or fix them (needs Edit customers).
+  let editor: ReactNode = null;
+  if (await can(viewer, PERMISSIONS.CUSTOMERS_EDIT)) {
+    const [{ couriers }, shop] = await Promise.all([
+      getShippingSettings(),
+      detail.customer
+        ? prisma.customer.findUnique({ where: { id: detail.customer.id }, select: { shippingDetails: true } })
+        : Promise.resolve(null),
+    ]);
+    const c = detail.customer;
+    const initial: ShippingDetails = detail.shipping ??
+      parseStoredShipping(shop?.shippingDetails) ?? {
+        shopName: c?.businessName ?? "",
+        customerName: c?.contactName ?? "",
+        address: "",
+        landmark: "",
+        city: c?.city ?? "",
+        state: "",
+        pin: "",
+        mobile: (c?.phone ?? "").replace(/\D/g, "").slice(-10),
+        altMobile: "",
+        courier: couriers[0] ?? OTHER_COURIER,
+        courierOther: "",
+      };
+    editor = (
+      <OrderShippingEditor orderId={order.id} initial={initial} couriers={couriers} mode={detail.shipping ? "edit" : "add"} />
+    );
+  }
+
   return (
     <AdminShell title={`Order #${order.orderNumber}`}>
       <div className="space-y-6">
@@ -166,7 +201,20 @@ export default async function AdminOrderDetailPage({
           backLabel="Orders"
           actions={<OrderPdfDownloadButton orderId={order.id} />}
         />
-        {detail.shipping ? <OrderShippingCard orderId={order.id} shipping={detail.shipping} /> : null}
+        {detail.shipping ? (
+          <OrderShippingCard orderId={order.id} shipping={detail.shipping} action={editor} />
+        ) : (
+          <section className="flex flex-col gap-3 rounded-xl border border-dashed bg-card p-4 sm:flex-row sm:items-center">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+              <MapPin className="size-4" aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-semibold">No delivery address on this order</h2>
+              <p className="text-xs text-muted-foreground">Add the address and PIN so the bill and courier slip show it.</p>
+            </div>
+            {editor}
+          </section>
+        )}
         <OrderDetailPanel order={order} revisions={revisions} kit={await getMessageKit()} />
       </div>
     </AdminShell>

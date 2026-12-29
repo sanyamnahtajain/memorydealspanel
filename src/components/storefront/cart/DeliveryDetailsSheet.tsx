@@ -61,6 +61,7 @@ export function DeliveryDetailsSheet({
   totalLabel,
   serverError,
   onSubmit,
+  copy,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -71,10 +72,12 @@ export function DeliveryDetailsSheet({
   /** A refusal from the server (shown above the button). */
   serverError: string | null;
   onSubmit: (details: ShippingDetails) => void;
+  /** Wording for other uses of the same form (e.g. the admin editing an order). */
+  copy?: { title?: string; description?: string; submitLabel?: string; busyLabel?: string };
 }) {
   const isMobile = useIsMobile();
-  const title = "Delivery details";
-  const description = "Where should we send this order? Saved for your next order.";
+  const title = copy?.title ?? "Delivery details";
+  const description = copy?.description ?? "Where should we send this order? Saved for your next order.";
   const form = (inSheet: boolean) => (
     <DeliveryForm
       step={step}
@@ -83,6 +86,8 @@ export function DeliveryDetailsSheet({
       serverError={serverError}
       onSubmit={onSubmit}
       inSheet={inSheet}
+      submitLabel={copy?.submitLabel}
+      busyLabel={copy?.busyLabel}
     />
   );
 
@@ -122,6 +127,8 @@ function DeliveryForm({
   serverError,
   onSubmit,
   inSheet,
+  submitLabel,
+  busyLabel,
 }: {
   step: DeliveryStep;
   placing: boolean;
@@ -130,6 +137,8 @@ function DeliveryForm({
   onSubmit: (details: ShippingDetails) => void;
   /** Bottom sheet: fields in a scrolling body, the button in a pinned footer. */
   inSheet: boolean;
+  submitLabel?: string;
+  busyLabel?: string;
 }) {
   const [d, setD] = React.useState<ShippingDetails>(step.initial);
   const [errors, setErrors] = React.useState<Errors>({});
@@ -307,7 +316,9 @@ function DeliveryForm({
       <Submit inSheet={inSheet}>
         <Button type="submit" size="lg" disabled={placing} className="w-full">
           {placing ? <Loader2Icon className="animate-spin" aria-hidden /> : null}
-          {placing ? "Placing order…" : totalLabel ? `Place order · ${totalLabel}` : "Place order"}
+          {placing
+            ? (busyLabel ?? "Placing order…")
+            : submitLabel ?? (totalLabel ? `Place order · ${totalLabel}` : "Place order")}
         </Button>
       </Submit>
     </form>
