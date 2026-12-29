@@ -420,7 +420,7 @@ describe("renderOrderPdf", () => {
 });
 
 describe("order PDF: every order and customer detail (owner, 29 Dec)", () => {
-  it("prints contact person, time, site, SKUs and the delivery block", async () => {
+  it("prints contact person, time, site and the delivery block, but no SKU line (team, 29 Dec)", async () => {
     const t = pdfText(
       await renderOrderPdf({
         ...DATA,
@@ -458,10 +458,10 @@ describe("order PDF: every order and customer detail (owner, 29 Dec)", () => {
       "3:42 pm",
       "Placed",
       "Faridabad",
-      "SKU: TG-SUPERX-6G",
     ]) {
       expect(t, want).toContain(want);
     }
+    expect(t).not.toContain("SKU:");
   });
 
   it("does not repeat the contact when it is the shop name, and prints the bare city for an old order", async () => {

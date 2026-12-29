@@ -549,7 +549,9 @@ export async function renderOrderPdf(
       // and the customer's requirement note prints (muted) right under it, so
       // it's always on the bill instead of only in the photo appendix.
       const nameLines = wrapToWidth(line.name, helv, 9, descCol.w - 8);
-      const skuLines = line.sku ? wrapToWidth(`SKU: ${line.sku}`, helv, 7.5, descCol.w - 8) : [];
+      // The team asked to drop the SKU line from the printed bill (29 Dec,
+      // "it is of no use" for packing). The SKU stays on the line data.
+      const skuLines: string[] = [];
       const noteLines = line.note ? wrapToWidth(line.note, helv, 8, descCol.w - 12) : [];
       const rowHeight = nameLines.length * 12 + skuLines.length * 9 + noteLines.length * 10;
 
