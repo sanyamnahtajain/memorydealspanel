@@ -2,6 +2,8 @@
 
 import { useEffect } from "react";
 
+import { serviceWorkerUrl } from "@/lib/app-version";
+
 /**
  * Registers the MemoryDeals service worker (`/sw.js`) once the page has
  * loaded. Renders nothing.
@@ -20,7 +22,9 @@ export function PWARegister() {
 
     const register = () => {
       if (cancelled) return;
-      navigator.serviceWorker.register("/sw.js").catch(() => {
+      // The build id rides on the URL: each deploy is a new worker script,
+      // so the browser installs it and the worker re-keys its caches.
+      navigator.serviceWorker.register(serviceWorkerUrl()).catch(() => {
         // Registration can fail on unsupported/insecure contexts — degrade
         // silently, the app remains fully functional online.
       });

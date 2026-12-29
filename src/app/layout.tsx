@@ -14,6 +14,7 @@ import {
 import { PWARegister } from "@/components/pwa/PWARegister";
 import { PushSoundBridge } from "@/components/notify/PushSoundBridge";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
+import { UpdatePrompt } from "@/components/pwa/UpdatePrompt";
 import { SplashScreen } from "@/components/pwa/SplashScreen";
 import { ActivityBar } from "@/components/feedback/ActivityBar";
 import { BOOT_SCRIPT, BOOT_STYLE } from "@/lib/boot-script";
@@ -213,6 +214,8 @@ export default async function RootLayout({
             <SplashScreen />
             <ActivityBar />
             <InstallPrompt />
+            {/* "The app has been updated — Reload" after each deploy. */}
+            <UpdatePrompt />
             <AppToaster />
             {/* Turns a push that arrives while the app is open into the
                 branded tune + an in-app toast. Both surfaces need it, so it

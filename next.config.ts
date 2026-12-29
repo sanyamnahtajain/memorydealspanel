@@ -24,7 +24,22 @@ if (process.env.R2_PUBLIC_URL) {
   }
 }
 
+/**
+ * The deploy's version, inlined into client AND server at build time. An open
+ * app compares its own value with GET /api/version and offers "Reload" when a
+ * newer deploy is live (src/components/pwa/UpdatePrompt.tsx). The deployment
+ * id changes on every deploy (also a redeploy of the same commit).
+ */
+const APP_VERSION =
+  process.env.VERCEL_DEPLOYMENT_ID ||
+  process.env.VERCEL_GIT_COMMIT_SHA ||
+  process.env.NEXT_PUBLIC_APP_VERSION ||
+  "dev";
+
 const nextConfig: NextConfig = {
+  env: {
+    NEXT_PUBLIC_APP_VERSION: APP_VERSION,
+  },
   images: {
     remotePatterns,
     // Every next/image goes through OUR resizer (src/lib/image-loader.ts →

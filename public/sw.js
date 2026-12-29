@@ -26,7 +26,18 @@
  * open — while the OS handles the background case.
  */
 
-const CACHE_VERSION = "v9";
+// The page registers /sw.js?v=<deploy id> (src/lib/app-version.ts), so a new
+// deploy is a new worker script AND a new cache key: activate (below) then
+// drops the previous deploy's pages and shell. Bump the "v9" base only for a
+// change in how caching works.
+const SW_BUILD = (() => {
+  try {
+    return (new URL(self.location.href).searchParams.get("v") || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 24);
+  } catch (_err) {
+    return "";
+  }
+})();
+const CACHE_VERSION = SW_BUILD ? `v9-${SW_BUILD}` : "v9";
 const CACHE_NAME = `memorydeals-${CACHE_VERSION}`;
 const OFFLINE_URL = "/offline";
 
