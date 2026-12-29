@@ -6,7 +6,7 @@ import { APP_NAME } from "@/lib/constants";
 import { ShopCodeGate } from "@/components/storefront/ShopCodeGate";
 import { SlabyBadge } from "@/components/slaby/SlabyMark";
 import { GateHeroHeader, type GateSite } from "@/components/storefront/gate/GateHero";
-import { HostGate } from "@/components/storefront/gate/HostGate";
+import { HostGate, type GateBrand, type GateProduct } from "@/components/storefront/gate/HostGate";
 import { pickCityPride } from "@/lib/gateway/city-pride";
 import type { DeliveryReach } from "@/server/services/delivery-reach";
 
@@ -51,6 +51,8 @@ export function GatePageClient({
   showSlaby = false,
   site = null,
   reach = null,
+  popular = [],
+  brands = [],
 }: {
   destination: string;
   showSlaby?: boolean;
@@ -58,6 +60,9 @@ export function GatePageClient({
   site?: GateSite | null;
   /** Main site only: where we deliver (counts), for the hero. */
   reach?: DeliveryReach | null;
+  /** City host page: real products (picture + name only) and brands. */
+  popular?: GateProduct[];
+  brands?: GateBrand[];
 }) {
   // A city site with a host (Faridabad: Raghav) gets its own page.
   const pride = site ? pickCityPride(site.cities) : null;
@@ -69,15 +74,16 @@ export function GatePageClient({
         pride={{ ...pride, host: pride.host }}
         brand={
           <div className="flex items-center gap-2.5">
-            <span className="grid size-10 place-items-center rounded-xl bg-white/95 shadow-md ring-1 ring-black/5">
-              <Image src="/brand/logo.png" alt="" width={32} height={32} className="rounded-md" priority />
-            </span>
+            <Image src="/brand/logo.png" alt="" width={36} height={36} className="rounded-lg border border-foreground/10 bg-white" priority />
+            {/* Colour comes from HostGate (white over the shop photo). */}
             <span className="font-heading text-[15px] font-semibold tracking-tight">{APP_NAME}</span>
-            <span className="rounded-full bg-gradient-to-r from-primary to-violet-600 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-white">
+            <span className="rounded-md border border-primary/15 bg-white px-2 py-0.5 text-[11px] font-semibold tracking-wide text-primary">
               {site.name}
             </span>
           </div>
         }
+        popular={popular}
+        brands={brands}
         codeForm={
           <ShopCodeGate
             onPassed={() => window.location.assign(destination)}

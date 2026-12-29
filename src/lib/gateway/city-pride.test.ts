@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { CITY_PRIDE, cityKey, joinCities, pickCityPride, type CityPrideEntry } from "./city-pride";
+import { CITY_PRIDE, cityKey, joinCities, mapsLink, pickCityPride, type CityPrideEntry } from "./city-pride";
 
 describe("cityKey", () => {
   it("treats Ballabgarh and Ballabhgarh as the same town", () => {
@@ -46,8 +46,13 @@ describe("pickCityPride", () => {
   });
 
   it("uses the first matched city's picture and host, none for a city without", () => {
-    expect(pickCityPride(["Faridabad"])?.hero?.src).toBe("/brand/faridabad-hero.webp");
+    // Real photos only: no AI-made city banner any more.
+    expect(pickCityPride(["Faridabad"])?.hero).toBeNull();
     expect(pickCityPride(["Faridabad"])?.host?.name).toBe("Raghav");
+    expect(pickCityPride(["Faridabad"])?.host?.photo.src).toBe("/brand/raghav-photo.webp");
+    expect(pickCityPride(["Faridabad"])?.store?.address).toMatch(/Sector 15, Faridabad/);
+    expect(pickCityPride(["Faridabad"])?.store?.storePhotos?.length).toBe(4);
+    expect(pickCityPride(["Ballabgarh"])?.store).toBeNull();
     expect(pickCityPride(["Ballabgarh"])?.hero).toBeNull();
     expect(pickCityPride(["Ballabgarh"])?.host).toBeNull();
     expect(pickCityPride(["Ballabgarh", "Faridabad"])?.host?.name).toBe("Raghav");
@@ -67,6 +72,15 @@ describe("pickCityPride", () => {
   });
 });
 
+describe("mapsLink", () => {
+  it("builds a Google Maps search link from the store's query or address", () => {
+    expect(mapsLink({ address: "Shop 1, Sector 15, Faridabad" })).toBe(
+      "https://www.google.com/maps/search/?api=1&query=Shop%201%2C%20Sector%2015%2C%20Faridabad",
+    );
+    expect(mapsLink({ address: "x", mapsQuery: "TMD Faridabad" })).toContain("query=TMD%20Faridabad");
+  });
+});
+
 describe("joinCities", () => {
   it("joins names for a heading", () => {
     expect(joinCities(["A"])).toBe("A");
@@ -78,7 +92,8 @@ describe("joinCities", () => {
     const files: string[] = [];
     for (const e of CITY_PRIDE) {
       if (e.hero) files.push(e.hero.src, ...(e.hero.small ? [e.hero.small.src] : []));
-      if (e.host) files.push(e.host.small.src, e.host.large.src);
+      if (e.host) files.push(e.host.photo.src);
+      for (const ph of e.store?.storePhotos ?? []) files.push(ph.src, ...(ph.small ? [ph.small.src] : []));
       for (const p of e.places) if (p.image) files.push(p.image.src);
     }
     expect(files.length).toBeGreaterThan(0);

@@ -9,19 +9,15 @@
  * Faridabad"). Only well-known, checkable facts — no figures we can't verify,
  * no brand names.
  *
- * PICTURES: drop the file in public/brand/ and add it here — `hero` for the
- * city's wide banner, `image` on a place for its card. Give the real pixel
- * size (for the aspect ratio) and a one-line alt text, e.g.
- *
- *   hero: { src: "/brand/faridabad-hero.webp", width: 1600, height: 700,
- *           alt: "Faridabad skyline with Surajkund and the metro" },
- *
- * Without a picture the slot shows a gradient card with an icon instead, so
- * nothing ever points at a file that is not there.
+ * PICTURES: REAL photos only (the owner turned down AI-made art on 29 Dec
+ * 2026). Drop the file in public/brand/ and add it here — `hero` for a wide
+ * city photo, `image` on a place, `host.photo`, `store.storePhotos`. Give the
+ * real pixel size and a one-line alt text. Without a picture the layout
+ * simply leaves the slot out, so nothing ever points at a missing file.
  */
 
 export type PrideImage = {
-  /** Path under public/, e.g. "/brand/faridabad-hero.webp". */
+  /** Path under public/, e.g. "/brand/raghav-photo.webp". */
   src: string;
   /** Real pixel size of the file (sets the aspect ratio). */
   width: number;
@@ -54,42 +50,46 @@ export type PridePlace = {
 
 /**
  * The person who welcomes shops on a city site's shop-code page (owner
- * request, 29 Dec 2026). `small` is the phone file, `large` the tablet /
- * desktop file — the same picture at two widths, both in public/brand/.
+ * request, 29 Dec 2026). REAL photos only — the owner turned down AI-made
+ * portraits and panoramas ("looks AI generated"). `photo` is shown small
+ * (an avatar / modest card), so a phone snapshot is enough; swap in a
+ * sharper one by replacing the file and its size here.
  */
 export type PrideHost = {
-  small: PrideImage;
-  large: PrideImage;
-  /** Shown under the picture, e.g. "Raghav". */
+  photo: PrideImage;
+  /** Shown next to the picture, e.g. "Raghav". */
   name: string;
   /** e.g. "Owner, The Memory Deals Faridabad". */
   role: string;
 };
 
 /**
- * Raghav's portrait (made with Gemini from his photos). Two versions are in
- * public/brand/ while the team picks one — switch by changing ONE line:
- * `RAGHAV_PORTRAIT = RAGHAV_PORTRAITS.v1` (or `.v2`).
+ * The city's own shop (real, public facts only — the address is the one on
+ * the shop's public Instagram bio). `storePhotos` are real photos of the
+ * store; the page looks complete with none and fills a small gallery with
+ * 2–4. Add a file to public/brand/ and list it here.
  */
-const RAGHAV_PORTRAITS = {
-  /** Pixar-style, square. */
-  v1: {
-    small: { src: "/brand/raghav-host-v1-400.webp", width: 400, height: 400 },
-    large: { src: "/brand/raghav-host-v1-880.webp", width: 880, height: 880 },
-  },
-  /** Sharper, made from three photos, 4:5. */
-  v2: {
-    small: { src: "/brand/raghav-host-v2-400.webp", width: 400, height: 501 },
-    large: { src: "/brand/raghav-host-v2-880.webp", width: 880, height: 1102 },
-  },
-} as const;
-const RAGHAV_PORTRAIT = RAGHAV_PORTRAITS.v2;
+export type PrideStore = {
+  /** One line, e.g. "Basement Shop No. 55, Sector 15, Faridabad, Haryana". */
+  address: string;
+  /** Text for the Google Maps search link (defaults to the address). */
+  mapsQuery?: string;
+  storePhotos?: PrideImage[];
+};
 
-const RAGHAV_ALT = "Raghav, owner of The Memory Deals Faridabad, smiling in his mobile accessories shop with a phone in his hand";
+/** A Google Maps search link for the store (opens the app on phones). */
+export function mapsLink(store: PrideStore): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(store.mapsQuery ?? store.address)}`;
+}
 
 export const RAGHAV_HOST: PrideHost = {
-  small: { ...RAGHAV_PORTRAIT.small, alt: RAGHAV_ALT },
-  large: { ...RAGHAV_PORTRAIT.large, alt: RAGHAV_ALT },
+  // A real photo of Raghav in the shop (29 Dec 2026), cropped, light levels only.
+  photo: {
+    src: "/brand/raghav-photo.webp",
+    width: 333,
+    height: 416,
+    alt: "Raghav, owner of The Memory Deals Faridabad, in his shop",
+  },
   name: "Raghav",
   role: "Owner, The Memory Deals Faridabad",
 };
@@ -103,6 +103,8 @@ export type CityPrideEntry = {
   hero?: PrideImage;
   /** Optional host who welcomes shops on the shop-code page. */
   host?: PrideHost;
+  /** Optional: the city's own shop (address, real photos). */
+  store?: PrideStore;
   /** The city's places, most loved first. */
   places: PridePlace[];
 };
@@ -110,15 +112,44 @@ export type CityPrideEntry = {
 export const CITY_PRIDE: readonly CityPrideEntry[] = [
   {
     city: "Faridabad",
-    // Made with Gemini (29 Dec 2026), watermark cropped off.
-    hero: {
-      src: "/brand/faridabad-hero.webp",
-      width: 1325,
-      height: 794,
-      small: { src: "/brand/faridabad-hero-800.webp", width: 800, height: 479 },
-      alt: "Faridabad at golden hour: Raja Nahar Singh Palace, the Surajkund mela gateway, Badkhal Lake below the Aravalli hills, the metro and the city's industry",
-    },
     host: RAGHAV_HOST,
+    store: {
+      // From the shop's public Instagram bio (@the_memory_deals).
+      address: "Basement Shop No. 55, Sector 15, Faridabad, Haryana",
+      mapsQuery: "The Memory Deals, Sector 15, Faridabad, Haryana",
+      // Real photos of the store, sent by the team (29 Dec 2026). The first
+      // is the shop's main picture (shop-code page + homepage section).
+      storePhotos: [
+        {
+          src: "/brand/tmd-fbd-shop-1.webp",
+          width: 1280,
+          height: 720,
+          small: { src: "/brand/tmd-fbd-shop-1-640.webp", width: 640, height: 360 },
+          alt: "Inside The Memory Deals in Sector 15, Faridabad: shelves of boAt earbuds, smartwatches and speakers around the lit TMD sign",
+        },
+        {
+          src: "/brand/tmd-fbd-shop-2.webp",
+          width: 1280,
+          height: 720,
+          small: { src: "/brand/tmd-fbd-shop-2-640.webp", width: 640, height: 360 },
+          alt: "A long wall of shelves stocked with neckbands, earbuds, chargers and power banks",
+        },
+        {
+          src: "/brand/tmd-fbd-shop-3.webp",
+          width: 1280,
+          height: 720,
+          small: { src: "/brand/tmd-fbd-shop-3-640.webp", width: 640, height: 360 },
+          alt: "Speakers, gimbals and ring lights on the upper shelves, cables and chargers hanging below",
+        },
+        {
+          src: "/brand/tmd-fbd-shop-4.webp",
+          width: 1280,
+          height: 720,
+          small: { src: "/brand/tmd-fbd-shop-4-640.webp", width: 640, height: 360 },
+          alt: "A corner of the store with kitchen appliances, speakers and microphones stacked to the ceiling",
+        },
+      ],
+    },
     places: [
       {
         id: "surajkund",
@@ -205,6 +236,8 @@ export type CityPride = {
   hero: PrideImage | null;
   /** The first matched city's host, if it has one. */
   host: PrideHost | null;
+  /** The first matched city's own shop, if it has one. */
+  store: PrideStore | null;
 };
 
 /** "A", "A & B", "A, B & C". */
@@ -248,5 +281,6 @@ export function pickCityPride(
   const cities = matched.map((e) => e.city);
   const hero = matched.find((e) => e.hero)?.hero ?? null;
   const host = matched.find((e) => e.host)?.host ?? null;
-  return { cities, title: joinCities(cities), places, hero, host };
+  const store = matched.find((e) => e.store)?.store ?? null;
+  return { cities, title: joinCities(cities), places, hero, host, store };
 }

@@ -6,6 +6,8 @@ import { getDeliveryReach } from "@/server/services/delivery-reach";
 import { currentGateway, hasPassedEntryGate, storefrontGateEnabled } from "@/server/auth/entry-gate";
 import { getSlabyBranding } from "@/server/services/store-settings";
 import { slabyPlacementOn } from "@/lib/slaby/branding";
+import { pickCityPride } from "@/lib/gateway/city-pride";
+import { loadGateShowcase } from "@/server/storefront/gate-showcase";
 import { GatePageClient } from "./GatePageClient";
 
 /**
@@ -56,6 +58,18 @@ export default async function GatePage({
   const site = gateway ? { name: gateway.name, cities: gateway.localCities, welcome: gateway.welcome } : null;
   // The main site's wall shows where we deliver (counts only, cached).
   const reach = gateway ? null : await getDeliveryReach();
+  // A city site with a host page shows real products (picture + name only,
+  // never a price) and the brands we stock. Empty on any failure or delay.
+  const showcase = site && pickCityPride(site.cities)?.host ? await loadGateShowcase() : null;
 
-  return <GatePageClient destination={destination} showSlaby={slaby} site={site} reach={reach} />;
+  return (
+    <GatePageClient
+      destination={destination}
+      showSlaby={slaby}
+      site={site}
+      reach={reach}
+      popular={showcase?.products ?? []}
+      brands={showcase?.brands ?? []}
+    />
+  );
 }
