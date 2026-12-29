@@ -890,45 +890,19 @@ html[data-md-busy] body {
 [data-shell="storefront"]:has([data-bottom-dock]) .md-tabbar-snow { display: none; }
 
 /*
- * ── City pride + India reach art ────────────────────────────────────────────
- * Slow, small loops on the hand-drawn SVG scenes (city site homepage, shop-code
- * page, main-site delivery map). Decoration only — reduced motion (OS or the
- * in-app setting) stops every one of them.
+ * ── India reach map ─────────────────────────────────────────────────────────
+ * A slow pulse on the busiest states' dots (main-site delivery map).
+ * Decoration only — reduced motion (OS or the in-app setting) stops it.
  */
-@keyframes md-pride-train {
-  0% { transform: translateX(-150px); }
-  100% { transform: translateX(150px); }
-}
-@keyframes md-pride-cloud {
-  0%, 100% { transform: translateX(0); }
-  50% { transform: translateX(24px); }
-}
-@keyframes md-pride-glow {
-  0%, 100% { opacity: 0.75; transform: scale(1); }
-  50% { opacity: 1; transform: scale(1.08); }
-}
-@keyframes md-pride-sway {
-  0%, 100% { transform: rotate(-2deg); }
-  50% { transform: rotate(2deg); }
-}
 @keyframes md-pride-ping {
   0% { transform: scale(0.6); opacity: 0.7; }
   80%, 100% { transform: scale(1.9); opacity: 0; }
 }
-@keyframes md-pride-bob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-2px); }
-}
-.md-pride-train { animation: md-pride-train 9s ease-in-out infinite alternate; }
-.md-pride-cloud { animation: md-pride-cloud 12s ease-in-out infinite; }
-.md-pride-glow { animation: md-pride-glow 5s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
-.md-pride-sway { animation: md-pride-sway 4s ease-in-out infinite; transform-box: fill-box; transform-origin: top center; }
-.md-pride-bob { animation: md-pride-bob 3s ease-in-out infinite; }
 .md-pride-ping { animation: md-pride-ping 2.4s cubic-bezier(0, 0, 0.2, 1) infinite; transform-box: fill-box; transform-origin: center; }
 @media (prefers-reduced-motion: reduce) {
-  .md-pride-train, .md-pride-cloud, .md-pride-glow, .md-pride-sway, .md-pride-bob, .md-pride-ping { animation: none; }
+  .md-pride-ping { animation: none; }
 }
-[data-reduce-motion="true"] :is(.md-pride-train, .md-pride-cloud, .md-pride-glow, .md-pride-sway, .md-pride-bob, .md-pride-ping) {
+[data-reduce-motion="true"] .md-pride-ping {
   animation: none !important;
 }
 

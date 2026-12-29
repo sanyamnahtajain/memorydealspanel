@@ -8,7 +8,26 @@
  * spelling ("Ballabgarh" = "Ballabhgarh") and of extra words ("NIT
  * Faridabad"). Only well-known, checkable facts — no figures we can't verify,
  * no brand names.
+ *
+ * PICTURES: drop the file in public/brand/ and add it here — `hero` for the
+ * city's wide banner, `image` on a place for its card. Give the real pixel
+ * size (for the aspect ratio) and a one-line alt text, e.g.
+ *
+ *   hero: { src: "/brand/faridabad-hero.webp", width: 1600, height: 700,
+ *           alt: "Faridabad skyline with Surajkund and the metro" },
+ *
+ * Without a picture the slot shows a gradient card with an icon instead, so
+ * nothing ever points at a file that is not there.
  */
+
+export type PrideImage = {
+  /** Path under public/, e.g. "/brand/faridabad-hero.webp". */
+  src: string;
+  /** Real pixel size of the file (sets the aspect ratio). */
+  width: number;
+  height: number;
+  alt: string;
+};
 
 export type PrideIcon =
   | "crafts"
@@ -27,6 +46,8 @@ export type PridePlace = {
   name: string;
   /** One short line, plain English. */
   line: string;
+  /** Optional picture for the place's card. */
+  image?: PrideImage;
 };
 
 export type CityPrideEntry = {
@@ -34,6 +55,8 @@ export type CityPrideEntry = {
   city: string;
   /** Other spellings people type. */
   aliases?: string[];
+  /** Optional wide banner picture for the city. */
+  hero?: PrideImage;
   /** The city's places, most loved first. */
   places: PridePlace[];
 };
@@ -123,6 +146,8 @@ export type CityPride = {
   /** "Faridabad & Ballabgarh" / "Faridabad, Ballabgarh & Palwal". */
   title: string;
   places: PridePlace[];
+  /** The first matched city's banner picture, if it has one. */
+  hero: PrideImage | null;
 };
 
 /** "A", "A & B", "A, B & C". */
@@ -164,5 +189,6 @@ export function pickCityPride(
   }
 
   const cities = matched.map((e) => e.city);
-  return { cities, title: joinCities(cities), places };
+  const hero = matched.find((e) => e.hero)?.hero ?? null;
+  return { cities, title: joinCities(cities), places, hero };
 }

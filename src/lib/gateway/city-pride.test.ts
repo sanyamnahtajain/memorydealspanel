@@ -43,6 +43,16 @@ describe("pickCityPride", () => {
     expect(ids.length).toBe(CITY_PRIDE.reduce((n, e) => n + e.places.length, 0));
   });
 
+  it("has no picture until one is added, then uses the first city's", () => {
+    expect(pickCityPride(["Faridabad"])?.hero).toBeNull();
+    const hero = { src: "/brand/x.webp", width: 1600, height: 700, alt: "X" };
+    const registry: CityPrideEntry[] = [
+      { city: "Alpha", places: [] },
+      { city: "Bravo", hero, places: [] },
+    ];
+    expect(pickCityPride(["Alpha", "Bravo"], 6, registry)?.hero).toEqual(hero);
+  });
+
   it("works with a new city added to the registry", () => {
     const registry: CityPrideEntry[] = [
       { city: "Palwal", places: [{ id: "p1", icon: "market", name: "Palwal market", line: "A line." }] },

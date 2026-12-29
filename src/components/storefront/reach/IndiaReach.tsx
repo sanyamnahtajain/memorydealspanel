@@ -120,6 +120,8 @@ function TileMap({
 }) {
   const top = [...byState.values()].sort((a, b) => b.orders - a.orders || b.shops - a.shops).slice(0, 3).map((r) => r.state);
   const hot = `${idPrefix}-hot`;
+  const shine = `${idPrefix}-shine`;
+  const glow = `${idPrefix}-glow`;
   return (
     <svg
       viewBox={`-4 -4 ${W + 8} ${H + 8}`}
@@ -132,6 +134,15 @@ function TileMap({
           <stop offset="0" stopColor="var(--color-primary)" />
           <stop offset="1" stopColor="color-mix(in oklch, var(--color-primary) 60%, #7c3aed)" />
         </linearGradient>
+        {/* Glossy top light on lit tiles. */}
+        <linearGradient id={shine} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" stopOpacity="0.38" />
+          <stop offset="0.5" stopColor="#ffffff" stopOpacity="0.06" />
+          <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
+        </linearGradient>
+        <filter id={glow} x="-30%" y="-30%" width="160%" height="160%">
+          <feDropShadow dx="0" dy="2" stdDeviation="2.4" floodColor="var(--color-primary)" floodOpacity="0.35" />
+        </filter>
       </defs>
       {INDIAN_STATES.map((s) => {
         const [c, r] = STATE_TILE[s];
@@ -174,8 +185,10 @@ function TileMap({
               fillOpacity={active ? FILL_OPACITY[b] : 1}
               stroke={isSel ? "var(--color-foreground)" : active ? "color-mix(in oklch, var(--color-primary) 70%, transparent)" : "var(--color-border)"}
               strokeWidth={isSel ? 2.5 : 1}
+              filter={active ? `url(#${glow})` : undefined}
               className="transition-[stroke,stroke-width] duration-150"
             />
+            {active ? <rect width={TILE} height={TILE / 2 + 4} rx="10" fill={`url(#${shine})`} className="pointer-events-none" /> : null}
             {top.includes(s) ? (
               <circle cx={TILE - 8} cy="8" r="4" fill="#fbbf24" className="md-pride-ping" />
             ) : null}

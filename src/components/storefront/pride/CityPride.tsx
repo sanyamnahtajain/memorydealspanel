@@ -1,18 +1,113 @@
 /**
  * "Proud of <city>" — a city site's homepage section and the shop-code page's
- * compact strip (owner request, 29 Dec 2026). Content comes from
+ * compact strip (owner request, 29 Dec 2026). Content and pictures come from
  * src/lib/gateway/city-pride.ts, picked by the site's cities; the main site
  * renders nothing. No hooks, so it renders on the server and the client.
+ *
+ * Every art slot is a real picture from the registry (next/image, so it goes
+ * through our resizer). A slot without a picture shows a gradient card with
+ * an icon — never a broken image.
  */
 
-import { MapPin, Sparkles } from "lucide-react";
+import Image from "next/image";
+import {
+  Factory,
+  Landmark,
+  MapPin,
+  Mountain,
+  Palette,
+  Sparkles,
+  Store,
+  TrainFront,
+  Trees,
+  Waves,
+  type LucideIcon,
+} from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import type { CityPride } from "@/lib/gateway/city-pride";
-import { PrideIconArt, PridePanorama } from "@/components/storefront/pride/PrideArt";
+import type { CityPride, PrideIcon, PridePlace } from "@/lib/gateway/city-pride";
 
-function sceneLabel(pride: CityPride): string {
-  return `Illustration of ${pride.title}: ${pride.places.map((p) => p.name).join(", ")}.`;
+const ICON: Record<PrideIcon, LucideIcon> = {
+  crafts: Palette,
+  lake: Waves,
+  palace: Landmark,
+  hills: Mountain,
+  metro: TrainFront,
+  park: Trees,
+  industry: Factory,
+  market: Store,
+};
+
+/** The city's wide banner: its picture, or a gradient card naming the city. */
+export function PrideHero({
+  pride,
+  priority = false,
+  sizes = "(min-width: 1152px) 1088px, (min-width: 768px) 92vw, 100vw",
+  className,
+}: {
+  pride: CityPride;
+  priority?: boolean;
+  sizes?: string;
+  className?: string;
+}) {
+  if (pride.hero) {
+    return (
+      <div className={cn("md-grad-border overflow-hidden rounded-2xl p-1", className)}>
+        <Image
+          src={pride.hero.src}
+          width={pride.hero.width}
+          height={pride.hero.height}
+          alt={pride.hero.alt}
+          sizes={sizes}
+          priority={priority}
+          className="h-auto w-full rounded-[0.8rem] object-cover"
+        />
+      </div>
+    );
+  }
+  return (
+    <div
+      className={cn(
+        "md-grad-border md-sheen relative isolate flex aspect-[16/7] md:aspect-[16/5] flex-col items-center justify-center gap-3 overflow-hidden rounded-2xl p-4 text-center",
+        className,
+      )}
+    >
+      <div aria-hidden className="md-aurora pointer-events-none absolute inset-0 -z-10" />
+      <span className="grid size-14 place-items-center rounded-2xl bg-primary/12 text-primary ring-1 ring-primary/20 sm:size-16">
+        <MapPin aria-hidden className="size-7 sm:size-8" />
+      </span>
+      <p className="font-heading text-lg font-semibold tracking-tight text-foreground sm:text-2xl">
+        <span className="md-grad-text">{pride.title}</span>
+      </p>
+      <ul aria-hidden className="flex flex-wrap justify-center gap-2">
+        {pride.places.map((p) => {
+          const Icon = ICON[p.icon];
+          return (
+            <li key={p.id} className="grid size-9 place-items-center rounded-xl bg-card/80 text-primary ring-1 ring-foreground/5 sm:size-10">
+              <Icon className="size-4.5 sm:size-5" />
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** A place's picture, or a gradient tile with its icon. */
+function PlaceVisual({ place, className, sizes }: { place: PridePlace; className?: string; sizes: string }) {
+  if (place.image) {
+    return (
+      <span className={cn("relative block shrink-0 overflow-hidden rounded-2xl ring-1 ring-foreground/5", className)}>
+        <Image src={place.image.src} alt={place.image.alt} fill sizes={sizes} className="object-cover" />
+      </span>
+    );
+  }
+  const Icon = ICON[place.icon];
+  return (
+    <span className={cn("md-aurora grid shrink-0 place-items-center rounded-2xl text-primary ring-1 ring-foreground/5", className)}>
+      <Icon aria-hidden className="size-1/2" />
+    </span>
+  );
 }
 
 export function CityPrideSection({
@@ -48,9 +143,8 @@ export function CityPrideSection({
           {host ? <div data-slot="pride-host" className="hidden shrink-0 sm:block">{host}</div> : null}
         </div>
 
-        <div className="md-sheen mt-4 rounded-2xl md:mt-6">
-          <PridePanorama idPrefix="home-pride" label={sceneLabel(pride)} className="block h-auto w-full" />
-        </div>
+        {/* Below the fold on the homepage, so no priority here. */}
+        <PrideHero pride={pride} className="mt-4 md:mt-6" />
 
         <ul
           aria-label={`What ${pride.title} is proud of`}
@@ -62,9 +156,7 @@ export function CityPrideSection({
               className="md-grad-border group w-[76%] shrink-0 snap-start rounded-2xl p-3 transition-transform duration-200 hover:-translate-y-0.5 sm:w-auto md:p-4"
             >
               <div className="flex items-start gap-3">
-                <span className="md-aurora grid size-14 shrink-0 place-items-center rounded-2xl ring-1 ring-foreground/5 md:size-16">
-                  <PrideIconArt icon={place.icon} className="size-11 transition-transform duration-300 group-hover:scale-110 md:size-12" />
-                </span>
+                <PlaceVisual place={place} sizes="64px" className="size-14 md:size-16" />
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold text-foreground md:text-base">{place.name}</span>
                   <span className="mt-0.5 block text-xs leading-snug text-muted-foreground md:text-sm">{place.line}</span>
@@ -83,20 +175,17 @@ export function CityPrideSection({
   );
 }
 
-/** Compact version for the shop-code page: the scene plus place chips. */
+/** Compact version for the shop-code page: the banner plus place chips (chips from sm up). */
 export function CityPrideStrip({ pride, max = 4, className }: { pride: CityPride; max?: number; className?: string }) {
   const places = pride.places.slice(0, max);
   return (
     <div className={cn("space-y-3", className)}>
-      <div className="md-sheen overflow-hidden rounded-2xl">
-        <PridePanorama idPrefix="gate-pride" label={sceneLabel(pride)} className="block h-auto w-full" />
-      </div>
+      {/* Top of the page: the banner is the first picture a visitor sees. */}
+      <PrideHero pride={pride} priority sizes="(min-width: 768px) 560px, 100vw" />
       <ul aria-label={`What ${pride.title} is proud of`} className="hidden grid-cols-2 gap-2 sm:grid">
         {places.map((place) => (
           <li key={place.id} className="md-grad-border flex items-center gap-2 rounded-xl p-2">
-            <span className="md-aurora grid size-9 shrink-0 place-items-center rounded-lg">
-              <PrideIconArt icon={place.icon} className="size-7" />
-            </span>
+            <PlaceVisual place={place} sizes="36px" className="size-9 rounded-lg" />
             <span className="min-w-0 text-xs font-medium leading-tight text-foreground">{place.name}</span>
           </li>
         ))}
