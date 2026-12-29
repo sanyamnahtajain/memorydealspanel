@@ -467,12 +467,19 @@ export function StorefrontShell({
                     hapticTap()
                     // Tapping the tab you are already on scrolls back to the
                     // top (the app convention) instead of doing nothing.
+                    // Search tab = the same search as the header button: the
+                    // search sheet opens over the current page (with the
+                    // current words on a results page). Going to the /search
+                    // page first and opening the sheet on top of it made the
+                    // two searches feel different on phones.
+                    if (item.href === "/search") {
+                      e.preventDefault()
+                      openSearch()
+                      return
+                    }
                     if (pathname === item.href) {
                       e.preventDefault()
                       window.scrollTo({ top: 0, behavior: "smooth" })
-                      // Search tab on the search page: open search to type
-                      // again (a scroll alone looked like nothing happened).
-                      if (item.href === "/search") openSearch()
                     }
                   }}
                   className="group relative flex min-h-14 flex-col items-center justify-center gap-0.5 outline-none focus-visible:bg-muted/60"

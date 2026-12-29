@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 
 import { PAGE_SIZES } from "@/lib/constants";
+
+/** Category tiles on the empty search page (two rows of four on a phone). */
+const SEARCH_PAGE_CATEGORIES = 8;
 import { listActive } from "@/server/dal/categories";
 import { listActivePublicBrands } from "@/server/dal/brands";
 import { listForViewer } from "@/server/dal/products";
@@ -212,7 +215,10 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               seeAllLabel="View all"
             />
             {categories.length > 0 ? (
-              <CategoryGrid categories={categories} />
+              // The first 8 in the team's order (two rows on a phone); the
+              // full list is one tap away ("View all"). All 40+ here made the
+              // page run on for screens.
+              <CategoryGrid categories={categories.slice(0, SEARCH_PAGE_CATEGORIES)} />
             ) : null}
           </section>
 

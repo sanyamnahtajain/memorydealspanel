@@ -56,6 +56,9 @@ import type {
   SearchSuggestion,
 } from "@/components/storefront/search/types";
 
+/** Category chips shown before "All categories" in the empty search sheet. */
+const OVERLAY_CATEGORY_CHIPS = 12;
+
 const DEBOUNCE_MS = 120;
 
 /**
@@ -718,7 +721,9 @@ function EmptyQueryPanel({
             Browse categories
           </h2>
           <div className="flex flex-wrap gap-2">
-            {categories.map((c) => (
+            {/* The first 12 (the team's order) + "All categories": 40+ chips
+                made the sheet a long wall on phones. */}
+            {categories.slice(0, OVERLAY_CATEGORY_CHIPS).map((c) => (
               <Link
                 key={c.slug}
                 href={`/c/${c.slug}`}
@@ -732,6 +737,19 @@ function EmptyQueryPanel({
                 <ArrowUpRight className="size-3.5 text-muted-foreground" aria-hidden />
               </Link>
             ))}
+            {categories.length > OVERLAY_CATEGORY_CHIPS ? (
+              <Link
+                href="/categories"
+                onClick={() => {
+                  hapticTap();
+                  onClose();
+                }}
+                className="inline-flex min-h-11 items-center gap-1 rounded-full bg-primary px-3.5 text-sm font-semibold text-primary-foreground outline-none transition-[background-color,transform] duration-150 hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.97] md:min-h-10"
+              >
+                All {categories.length} categories
+                <ArrowUpRight className="size-3.5" aria-hidden />
+              </Link>
+            ) : null}
           </div>
         </section>
       ) : null}
