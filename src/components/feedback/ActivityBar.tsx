@@ -177,7 +177,12 @@ export function ActivityBar() {
     const onGesture = () => markGesture();
     const onClick = (event: MouseEvent) => {
       markGesture();
-      const anchor = (event.target as Element | null)?.closest?.("a[href]");
+      const target = event.target as Element | null;
+      const anchor = target?.closest?.("a[href]");
+      // A button inside a link (e.g. "See price" on a product card) does its
+      // own thing and cancels the link; it is not a page change.
+      const button = target?.closest?.("button");
+      if (button && anchor?.contains(button)) return;
       // Capture phase: Next's <Link> cancels the browser's own navigation and
       // routes itself, so "was it cancelled?" can't be asked afterwards —
       // startNavigation(true) instead backs out if nothing actually moves.

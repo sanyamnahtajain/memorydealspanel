@@ -131,11 +131,20 @@ export function PriceGateCard({
       data-slot="price-gate"
       data-state="locked"
       className={cn("flex flex-col items-start gap-1.5", className)}
+      // This slot usually sits inside a product card's link. Taps here (and
+      // inside the sheet, whose React events bubble through this tree even
+      // though it renders in a portal) must not reach that link, or the card
+      // opens the product page a second after the sheet appeared.
+      onClick={(e) => e.stopPropagation()}
     >
       <ScaleTap className="w-fit">
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={(e) => {
+            // Stop the card link's own navigation (the browser's default).
+            e.preventDefault();
+            setOpen(true);
+          }}
           className="group flex items-center gap-2 rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           aria-label="See price — request access"
         >
