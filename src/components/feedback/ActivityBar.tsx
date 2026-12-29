@@ -111,7 +111,10 @@ function patchHistory(onChange: () => void): void {
     history[method] = (...args: Parameters<History["pushState"]>) => {
       const before = location.pathname + location.search;
       original(...args);
-      if (location.pathname + location.search !== before) onChange();
+      // Next calls pushState from inside React's insertion effect. Updating
+      // the activity store right there is a React error ("useInsertionEffect
+      // must not schedule updates"), so the update waits for the commit.
+      if (location.pathname + location.search !== before) queueMicrotask(onChange);
     };
   }
 }

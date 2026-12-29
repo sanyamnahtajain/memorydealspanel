@@ -162,11 +162,18 @@ export function StorefrontShell({
   // Full-screen search overlay, opened from the header search button. Category
   // chips are fetched lazily on first open (they carry no pricing) and cached.
   const [searchOpen, setSearchOpen] = React.useState(false)
+  const [searchQuery, setSearchQuery] = React.useState("")
   const [searchCategories, setSearchCategories] = React.useState<CategoryChip[]>([])
   const [searchPopular, setSearchPopular] = React.useState<string[]>([])
   const chipsLoaded = React.useRef(false)
 
   const openSearch = React.useCallback(() => {
+    // On a results page, start from the words already searched.
+    setSearchQuery(
+      window.location.pathname.startsWith("/search")
+        ? (new URLSearchParams(window.location.search).get("q") ?? "")
+        : ""
+    )
     setSearchOpen(true)
     if (chipsLoaded.current) return
     chipsLoaded.current = true
@@ -463,6 +470,9 @@ export function StorefrontShell({
                     if (pathname === item.href) {
                       e.preventDefault()
                       window.scrollTo({ top: 0, behavior: "smooth" })
+                      // Search tab on the search page: open search to type
+                      // again (a scroll alone looked like nothing happened).
+                      if (item.href === "/search") openSearch()
                     }
                   }}
                   className="group relative flex min-h-14 flex-col items-center justify-center gap-0.5 outline-none focus-visible:bg-muted/60"
@@ -513,6 +523,7 @@ export function StorefrontShell({
       <SearchOverlay
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
+        initialQuery={searchQuery}
         categories={searchCategories}
         popular={searchPopular}
       />
