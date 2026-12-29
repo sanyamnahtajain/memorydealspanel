@@ -138,6 +138,7 @@ export function GatewayForm({
   brands,
   categories,
   admins,
+  codeOwners,
   shopCount,
 }: {
   id: string | null;
@@ -146,6 +147,8 @@ export function GatewayForm({
   categories: Option[];
   /** Team members who can be limited to this site (owners excluded). */
   admins: Option[];
+  /** Who can be "given out by" on a code: every active admin, Owners included. */
+  codeOwners?: Option[];
   shopCount: number;
 }) {
   const router = useRouter();
@@ -327,7 +330,7 @@ export function GatewayForm({
                     next[i] = { ...c, adminId: v };
                     set("entryCodes", next);
                   }}
-                  options={admins}
+                  options={codeOwners ?? admins}
                   placeholder="Nobody in particular"
                   allowNone="Nobody in particular"
                 />

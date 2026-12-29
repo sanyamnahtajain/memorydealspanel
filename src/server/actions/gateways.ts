@@ -8,6 +8,7 @@ import { PERMISSIONS } from "@/lib/permissions";
 import { writeAudit } from "@/server/security/audit";
 import { gatewayFormSchema, type GatewayFormInput } from "@/lib/gateway/form";
 import { GatewaySaveError, saveGateway } from "@/server/services/gateways";
+import { MoveShopsError, moveShopsToSite } from "@/server/services/gateway-moves";
 import { UserFacingError } from "@/lib/user-facing-error";
 
 const idSchema = z.string().regex(/^[a-f0-9]{24}$/).nullable();
@@ -60,5 +61,44 @@ export async function saveGatewayAction(
     });
     revalidatePath("/admin/settings/sites");
     return { ok: true, id: saved.id };
+  });
+}
+
+const moveSchema = z.object({
+  customerIds: z.array(z.string().regex(/^[a-f0-9]{24}$/)).min(1).max(500),
+  /** Target site, or null for the main site. */
+  gatewayId: idSchema,
+});
+
+/**
+ * Settings › Sites › <site>: move shops onto this site (e.g. old Faridabad
+ * shops that signed up on the main site) or back to the main site. Needs
+ * Edit customers; a team member limited to one site can only move shops
+ * between the main site and their own site.
+ */
+export async function moveShopsToSiteAction(input: unknown): Promise<ActionResult<{ moved: number }>> {
+  return adminAction<{ moved: number }>("gateways.move", PERMISSIONS.CUSTOMERS_EDIT, async (admin) => {
+    const { customerIds, gatewayId } = moveSchema.parse(input);
+    if (admin.gatewayIds.length > 0 && gatewayId && !admin.gatewayIds.includes(gatewayId)) {
+      return { ok: false, error: "You can only move shops to your own site." };
+    }
+    let moved = 0;
+    try {
+      ({ moved } = await moveShopsToSite(customerIds, gatewayId));
+    } catch (error) {
+      if (error instanceof MoveShopsError) throw new UserFacingError(error.message);
+      throw error;
+    }
+    await writeAudit({
+      actorType: "admin",
+      actorId: admin.adminId,
+      action: "gateway.move_shops",
+      entity: "Gateway",
+      entityId: gatewayId ?? "main",
+      diff: { to: gatewayId ?? "main", customerIds, moved },
+    });
+    revalidatePath("/admin/settings/sites");
+    revalidatePath("/admin/customers");
+    return { ok: true, moved };
   });
 }

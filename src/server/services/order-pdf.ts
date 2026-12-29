@@ -49,6 +49,16 @@ export function partyAddressLines(d: ShippingDetails | null, accountPhone: strin
   ];
 }
 
+/**
+ * Fallback for an order placed without courier details (before the step
+ * existed, or with it switched off): the shop's saved address from its last
+ * order, without the courier — that belonged to the other order.
+ */
+export function savedAddressLines(d: ShippingDetails | null): string[] | null {
+  if (!d) return null;
+  return shippingAddressLines(d);
+}
+
 /* ------------------------------------------------------------------ */
 /* Amount in words (Indian system)                                     */
 /* ------------------------------------------------------------------ */
@@ -996,6 +1006,10 @@ export async function buildOrderPdf(
           // rides along for the party block.
           gstNumber: true,
           city: true,
+          // The shop's saved address (last courier details) — printed when
+          // this order has none of its own, so the PIN still shows (Neeraj,
+          // 29 Dec: shops with the same name are told apart by PIN).
+          shippingDetails: true,
         },
       },
     },
@@ -1088,7 +1102,9 @@ export async function buildOrderPdf(
     partyPhone: order.customer.phone ?? null,
     partyGstin: order.customer.gstNumber ?? null,
     partyCity: order.customer.city ?? null,
-    partyAddress: partyAddressLines(parseStoredShipping(order.shippingDetails), order.customer.phone ?? null),
+    partyAddress:
+      partyAddressLines(parseStoredShipping(order.shippingDetails), order.customer.phone ?? null) ??
+      savedAddressLines(parseStoredShipping(order.customer.shippingDetails)),
     statusLabel: ORDER_STATUS_LABEL[order.status] ?? order.status,
     revisionLabel: revisionLabel(order.version),
     // The customer's own note on the order. `adminNote` is deliberately NOT

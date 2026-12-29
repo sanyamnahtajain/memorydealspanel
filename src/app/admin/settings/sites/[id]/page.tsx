@@ -8,6 +8,8 @@ import { loadGatewayForEdit } from "@/server/services/gateways";
 import { AdminShell } from "@/components/shell/AdminShell";
 import { PageHeader } from "@/components/common";
 import { GatewayForm, type GatewayFormInitial } from "@/components/admin/settings/GatewayForm";
+import { SiteShopsPanel } from "@/components/admin/settings/SiteShopsPanel";
+import { listAreaShopsOnMainSite, listShopsOnSite } from "@/server/services/gateway-moves";
 
 export const metadata: Metadata = {
   title: "Site — MemoryDeals Admin",
@@ -57,6 +59,7 @@ export default async function AdminSitePage({ params }: { params: Promise<{ id: 
   if (!isNew && !data.gateway) notFound();
 
   const g = data.gateway;
+  const [areaShops, siteShops] = g ? await Promise.all([listAreaShopsOnMainSite(g.id), listShopsOnSite(g.id)]) : [[], []];
   const initial: GatewayFormInitial = g
     ? {
         name: g.name,
@@ -84,6 +87,10 @@ export default async function AdminSitePage({ params }: { params: Promise<{ id: 
   const team = admins
     .filter((a) => !(a.role?.isSystem && a.role.permissions.includes("*")))
     .map((a) => ({ id: a.id, name: a.name }));
+  // Any active admin can own a code — an Owner who works one area (Raghav,
+  // 29 Dec: Vivek and Bittu get full access) still gets "handled by" on the
+  // shops that sign up with their code.
+  const codeOwners = admins.map((a) => ({ id: a.id, name: a.name }));
 
   return (
     <AdminShell title={g ? g.name : "New site"}>
@@ -100,8 +107,16 @@ export default async function AdminSitePage({ params }: { params: Promise<{ id: 
           brands={brands}
           categories={categories}
           admins={team}
+          codeOwners={codeOwners}
           shopCount={data.shopCount}
         />
+        {g ? (
+          <section className="rounded-xl border bg-card p-4 sm:p-5">
+            <h2 className="font-heading text-base font-semibold">Shops on this site</h2>
+            <p className="mb-4 text-sm text-muted-foreground">See which shops belong here, and move shops between this site and the main site.</p>
+            <SiteShopsPanel gatewayId={g.id} siteName={g.name} siteHost={g.host} areaShops={areaShops} siteShops={siteShops} />
+          </section>
+        ) : null}
       </div>
     </AdminShell>
   );
