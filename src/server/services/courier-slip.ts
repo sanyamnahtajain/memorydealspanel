@@ -131,6 +131,81 @@ const digits10 = (p: string | null | undefined) => (p ?? "").replace(/\D/g, "").
 const same = (a: string | null | undefined, b: string | null | undefined) =>
   (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
 
+/** How a TO line is printed: the shop name and PIN largest, mobile in bold. */
+export type SlipFieldStyle = "shop" | "body" | "small" | "pin" | "mobile";
+
+export interface SlipField {
+  label: string;
+  value: string;
+  style: SlipFieldStyle;
+}
+
+/**
+ * Everything a courier slip shows, in print order. The ONE place the slip's
+ * field rules live (labels, which numbers are printed, no duplicates), shared
+ * by the PDF below and the printable page (admin › order › Print slip).
+ */
+export interface CourierSlipFields {
+  orderNumber: string;
+  /** Site name when the order is not on the main site. */
+  siteName: string | null;
+  /** "29-12-2026, 3:42 pm  |  7 items  |  46 pcs" */
+  meta: string;
+  toTitle: string;
+  to: SlipField[];
+  courier: string;
+  note: string | null;
+  from: { name: string | null; address: string | null; phone: string | null } | null;
+  handledBy: string | null;
+}
+
+export function courierSlipFields(data: CourierSlipData): CourierSlipFields {
+  const s = data.shipping;
+  const to: SlipField[] = [];
+  const add = (label: string, value: string | null | undefined, style: SlipFieldStyle) => {
+    if (value && value.trim()) to.push({ label, value: value.trim(), style });
+  };
+  add("Shop name", s.shopName, "shop");
+  add("Name", s.customerName, "body");
+  if (data.accountContact && !same(data.accountContact, s.customerName)) {
+    add("Contact", data.accountContact, "small");
+  }
+  add("Address", s.address, "body");
+  add("Landmark", s.landmark, "body");
+  add("City", s.city, "body");
+  add("State", s.state, "body");
+  add("Pincode", s.pin, "pin");
+  add("Mobile no", s.mobile, "mobile");
+  add("Alt mobile no", s.altMobile, "body");
+  const acct = digits10(data.accountPhone);
+  if (acct && acct !== digits10(s.mobile) && acct !== digits10(s.altMobile)) {
+    add("Shop mobile", data.accountPhone, "small");
+  }
+  add("GSTIN", data.gstNumber, "small");
+
+  const sender = data.sender;
+  const hasSender = !!(sender.senderName || sender.senderAddress || sender.senderPhone);
+  return {
+    orderNumber: data.orderNumber,
+    siteName: data.siteName?.trim() || null,
+    meta: [
+      slipDateTime(data.placedAt),
+      data.lineCount ? `${data.lineCount} ${data.lineCount === 1 ? "item" : "items"}` : "",
+      `${data.itemCount} pcs`,
+    ]
+      .filter(Boolean)
+      .join("  |  "),
+    toTitle: data.savedAddress ? "TO (shop's saved address)" : "TO",
+    to,
+    courier: courierLabel(s),
+    note: data.orderNote && data.orderNote.trim() ? data.orderNote.trim() : null,
+    from: hasSender
+      ? { name: sender.senderName || null, address: sender.senderAddress || null, phone: sender.senderPhone || null }
+      : null,
+    handledBy: data.handledBy && data.handledBy.trim() ? data.handledBy.trim() : null,
+  };
+}
+
 /** The smallest size a slip is shrunk to before it is allowed to run long. */
 const MIN_FIT = 0.55;
 
@@ -190,6 +265,8 @@ async function drawSlip(
     page.drawLine({ start: { x: margin, y }, end: { x: margin + boxW, y }, thickness: 0.8, color: ink });
   };
 
+  const f = courierSlipFields(data);
+
   // Brand band: the black & white TMD monogram + store name, the site on the
   // right (when not the main site). 1-bit friendly for thermal printers.
   const logo = await doc.embedPng(Buffer.from(PRINT_LOGO_PNG_BASE64, "base64"));
@@ -199,8 +276,8 @@ async function drawSlip(
   page.drawImage(logo, { x: left, y: bandTop - logoH, width: logoW, height: logoH });
   y = bandTop - logoH / 2 - 3.2 * scale;
   text(APP_NAME.toUpperCase(), left + logoW + 8 * scale, 9.5 * scale, bold);
-  if (data.siteName) {
-    const site = slipSafe(data.siteName.toUpperCase());
+  if (f.siteName) {
+    const site = slipSafe(f.siteName.toUpperCase());
     const sw = bold.widthOfTextAtSize(site, 10 * scale);
     text(site, margin + boxW - 10 - sw, 10 * scale, bold);
   }
@@ -209,14 +286,9 @@ async function drawSlip(
   y -= 15 * scale;
 
   // Order: ORDER #…, then date/time · items · pieces.
-  text(`ORDER #${data.orderNumber}`, left, 11 * scale, bold);
+  text(`ORDER #${f.orderNumber}`, left, 11 * scale, bold);
   y -= 13 * scale;
-  const counts = [
-    slipDateTime(data.placedAt),
-    data.lineCount ? `${data.lineCount} ${data.lineCount === 1 ? "item" : "items"}` : "",
-    `${data.itemCount} pcs`,
-  ].filter(Boolean);
-  lines(counts.join("  |  "), 9 * scale, regular, 1.2, 0, grey);
+  lines(f.meta, 9 * scale, regular, 1.2, 0, grey);
   rule();
   y -= 18 * scale;
 
@@ -224,64 +296,60 @@ async function drawSlip(
   // (owner's photo, 28 Dec): Shop name, Name, Address, Landmark, City,
   // State, Pincode, Mobile no, Alt mobile no — plus GSTIN and the account's
   // contact/mobile when they differ from the delivery ones.
-  const s = data.shipping;
-  text(data.savedAddress ? "TO (shop's saved address)" : "TO", left, 9 * scale, bold, grey);
+  text(f.toTitle, left, 9 * scale, bold, grey);
   y -= 16 * scale;
-  const labelled = (label: string, value: string | null | undefined, sz: number, font: PDFFont = regular, gap = 1.35) => {
-    if (!value || !value.trim()) return;
-    lines(`${label}: ${value.trim()}`, sz, font, gap);
-  };
-  labelled("Shop name", s.shopName, 13 * scale, bold, 1.3);
-  labelled("Name", s.customerName, 11 * scale);
-  if (data.accountContact && !same(data.accountContact, s.customerName)) {
-    labelled("Contact", data.accountContact, 10 * scale);
+  for (const field of f.to) {
+    const line = `${field.label}: ${field.value}`;
+    switch (field.style) {
+      case "shop":
+        lines(line, 13 * scale, bold, 1.3);
+        break;
+      case "pin":
+        y -= 3 * scale; // the PIN line is bigger — give it room above
+        lines(line, 15 * scale, bold, 1.4);
+        break;
+      case "mobile":
+        lines(line, 11 * scale, bold, 1.35);
+        break;
+      case "small":
+        lines(line, 10 * scale, regular, 1.35);
+        break;
+      default:
+        lines(line, 11 * scale, regular, 1.35);
+    }
   }
-  labelled("Address", s.address, 11 * scale);
-  labelled("Landmark", s.landmark, 11 * scale);
-  labelled("City", s.city, 11 * scale);
-  labelled("State", s.state, 11 * scale);
-  y -= 3 * scale; // the PIN line is bigger — give it room above
-  labelled("Pincode", s.pin, 15 * scale, bold, 1.4);
-  labelled("Mobile no", s.mobile, 11 * scale, bold);
-  labelled("Alt mobile no", s.altMobile, 11 * scale);
-  const acct = digits10(data.accountPhone);
-  if (acct && acct !== digits10(s.mobile) && acct !== digits10(s.altMobile)) {
-    labelled("Shop mobile", data.accountPhone, 10 * scale);
-  }
-  labelled("GSTIN", data.gstNumber, 10 * scale);
   y -= 4 * scale;
 
   rule();
   y -= 18 * scale;
   text("COURIER", left, 9 * scale, bold, grey);
-  for (const [i, l] of wrap(courierLabel(s), bold, 13 * scale, width - 60 * scale).entries()) {
+  for (const [i, l] of wrap(f.courier, bold, 13 * scale, width - 60 * scale).entries()) {
     if (i > 0) y -= 15 * scale;
     text(l, left + 60 * scale, 13 * scale, bold);
   }
   y -= 14 * scale;
 
-  if (data.orderNote && data.orderNote.trim()) {
+  if (f.note) {
     rule();
     y -= 15 * scale;
     text("NOTE", left, 9 * scale, bold, grey);
     y -= 13 * scale;
-    lines(data.orderNote.trim(), 10 * scale, regular, 1.3);
+    lines(f.note, 10 * scale, regular, 1.3);
   }
 
-  const sender = data.sender;
-  if (sender.senderName || sender.senderAddress || sender.senderPhone) {
+  if (f.from) {
     rule();
     y -= 16 * scale;
     text("From", left, 10 * scale, bold, grey);
     y -= 13 * scale;
-    if (sender.senderName) lines(sender.senderName.toUpperCase(), 12 * scale, bold, 1.3);
-    if (sender.senderAddress) lines(sender.senderAddress, 9 * scale, regular, 1.3);
-    if (sender.senderPhone) lines(sender.senderPhone, 11 * scale, bold, 1.3);
+    if (f.from.name) lines(f.from.name.toUpperCase(), 12 * scale, bold, 1.3);
+    if (f.from.address) lines(f.from.address, 9 * scale, regular, 1.3);
+    if (f.from.phone) lines(f.from.phone, 11 * scale, bold, 1.3);
   }
 
-  if (data.handledBy && data.handledBy.trim()) {
+  if (f.handledBy) {
     y -= 2 * scale;
-    lines(`Handled by: ${data.handledBy.trim()}`, 8 * scale, regular, 1.25, 0, grey);
+    lines(`Handled by: ${f.handledBy}`, 8 * scale, regular, 1.25, 0, grey);
   }
 
   // Box border (and a dashed cut line under it on A4).
@@ -309,14 +377,11 @@ async function drawSlip(
 }
 
 /**
- * Load an order and render its slip. Uses this order's courier details, else
- * the shop's saved address (marked on the slip). Null when the order does not
+ * Load an order's slip data. Uses this order's courier details, else the
+ * shop's saved address (marked on the slip). Null when the order does not
  * exist or neither is known.
  */
-export async function buildCourierSlip(
-  orderId: string,
-  size: CourierSlipSize = "label",
-): Promise<{ bytes: Uint8Array; orderNumber: string } | null> {
+export async function loadCourierSlipData(orderId: string): Promise<CourierSlipData | null> {
   const row = await prisma.order.findUnique({
     where: { id: orderId },
     select: {
@@ -356,23 +421,30 @@ export async function buildCourierSlip(
       : Promise.resolve(null),
   ]);
   const lineCount = Array.isArray(row.items) ? row.items.length : 0;
-  const bytes = await renderCourierSlip(
-    {
-      orderNumber: row.orderNumber,
-      placedAt: row.placedAt,
-      itemCount: row.itemCount,
-      lineCount,
-      shipping,
-      sender: settings,
-      gstNumber: row.customer?.gstNumber ?? null,
-      accountContact: row.customer?.contactName ?? null,
-      accountPhone: row.customer?.phone ?? null,
-      siteName: site?.name ?? null,
-      orderNote: typeof row.note === "string" && row.note.trim() ? row.note.trim() : null,
-      handledBy: handler?.name ?? null,
-      savedAddress: !own,
-    },
-    size,
-  );
-  return { bytes, orderNumber: row.orderNumber };
+  return {
+    orderNumber: row.orderNumber,
+    placedAt: row.placedAt,
+    itemCount: row.itemCount,
+    lineCount,
+    shipping,
+    sender: settings,
+    gstNumber: row.customer?.gstNumber ?? null,
+    accountContact: row.customer?.contactName ?? null,
+    accountPhone: row.customer?.phone ?? null,
+    siteName: site?.name ?? null,
+    orderNote: typeof row.note === "string" && row.note.trim() ? row.note.trim() : null,
+    handledBy: handler?.name ?? null,
+    savedAddress: !own,
+  };
+}
+
+/** Load an order and render its slip PDF (null: no order / no address). */
+export async function buildCourierSlip(
+  orderId: string,
+  size: CourierSlipSize = "label",
+): Promise<{ bytes: Uint8Array; orderNumber: string } | null> {
+  const data = await loadCourierSlipData(orderId);
+  if (!data) return null;
+  const bytes = await renderCourierSlip(data, size);
+  return { bytes, orderNumber: data.orderNumber };
 }

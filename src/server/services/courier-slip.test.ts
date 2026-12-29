@@ -1,7 +1,7 @@
 import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
-import { renderCourierSlip, slipDateTime, slipFitScale, type CourierSlipData } from "./courier-slip";
+import { courierSlipFields, renderCourierSlip, slipDateTime, slipFitScale, type CourierSlipData } from "./courier-slip";
 
 /** PDF text for assertions (same approach as order-pdf.test.ts: /Length-located streams, hex glyphs). */
 function pdfText(bytes: Uint8Array): string {
@@ -151,5 +151,63 @@ describe("courier slip: every order and customer detail (owner, 29 Dec)", () => 
   it("uses India time for the date and time", () => {
     expect(slipDateTime(new Date("2026-12-28T19:00:00Z"))).toBe("29-12-2026, 12:30 am");
     expect(slipDateTime(new Date("2026-12-29T06:30:00Z"))).toBe("29-12-2026, 12:00 pm");
+  });
+});
+
+describe("courierSlipFields: one field list for the PDF and the printable page", () => {
+  it("lists every TO line in print order with the right emphasis", () => {
+    const f = courierSlipFields(FULL);
+    expect(f.to.map((x) => x.label)).toEqual([
+      "Shop name",
+      "Name",
+      "Contact",
+      "Address",
+      "Landmark",
+      "City",
+      "State",
+      "Pincode",
+      "Mobile no",
+      "Alt mobile no",
+      "Shop mobile",
+      "GSTIN",
+    ]);
+    expect(f.to.find((x) => x.label === "Pincode")).toMatchObject({ value: "121007", style: "pin" });
+    expect(f.to.find((x) => x.label === "Shop name")?.style).toBe("shop");
+    expect(f.to.find((x) => x.label === "Mobile no")?.style).toBe("mobile");
+    expect(f.meta).toBe("29-12-2026, 3:42 pm  |  7 items  |  46 pcs");
+    expect(f).toMatchObject({
+      orderNumber: "MD-TEST01",
+      siteName: "Faridabad",
+      toTitle: "TO",
+      courier: "Shree Maruti",
+      note: "Call before dispatch",
+      handledBy: "Vivek",
+      from: { name: "The Memory Deals", address: "Delhi", phone: "8882767999" },
+    });
+  });
+
+  it("never prints the same person or number twice, and leaves empty lines out", () => {
+    const f = courierSlipFields({
+      ...FULL,
+      accountContact: "ravi sharma",
+      accountPhone: "+91 98111 12222",
+      gstNumber: null,
+      orderNote: "  ",
+      handledBy: null,
+      siteName: null,
+      sender: { senderName: "", senderAddress: "", senderPhone: "" },
+      shipping: { ...FULL.shipping, landmark: "", altMobile: "" },
+      savedAddress: true,
+    });
+    const labels = f.to.map((x) => x.label);
+    expect(labels).not.toContain("Contact");
+    expect(labels).not.toContain("Shop mobile");
+    expect(labels).not.toContain("GSTIN");
+    expect(labels).not.toContain("Landmark");
+    expect(labels).not.toContain("Alt mobile no");
+    expect(f.toTitle).toBe("TO (shop's saved address)");
+    expect(f.note).toBeNull();
+    expect(f.from).toBeNull();
+    expect(f.siteName).toBeNull();
   });
 });

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { Copy, Printer, Truck } from "lucide-react";
+import { Copy, Download, Printer, Share2, Truck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -14,9 +14,29 @@ import {
 
 /**
  * Courier details on the admin order page: where this parcel goes, by which
- * courier, with "Copy" (for courier booking sites / WhatsApp) and the printable
- * courier slip (4×6 label or on A4).
+ * courier, with "Copy" (for courier booking sites / WhatsApp) and the courier
+ * slip (4×6 label or on A4).
+ *
+ * "Print slip" opens the printable slip page in the SAME tab, which opens the
+ * print dialog by itself (team, 29 Dec: inside the installed admin app on
+ * Android the PDF viewer had no print button). "PDF" downloads the file and
+ * "Share" hands it to another app (Android label-printer apps take a shared
+ * PDF) where the phone supports sharing files.
  */
+const noopSubscribe = () => () => {};
+
+let shareFilesSupport: boolean | null = null;
+function browserCanShareFiles(): boolean {
+  if (shareFilesSupport !== null) return shareFilesSupport;
+  try {
+    const probe = new File([new Uint8Array(1)], "slip.pdf", { type: "application/pdf" });
+    shareFilesSupport = typeof navigator.canShare === "function" && navigator.canShare({ files: [probe] });
+  } catch {
+    shareFilesSupport = false;
+  }
+  return shareFilesSupport;
+}
+
 export function OrderShippingCard({
   orderId,
   shipping,
@@ -27,6 +47,30 @@ export function OrderShippingCard({
   /** e.g. the team's Edit button (OrderShippingEditor). */
   action?: React.ReactNode;
 }) {
+  // Sharing files needs the Web Share API with file support (Android Chrome,
+  // iOS Safari). Read as an external value so the server render (false) and
+  // the first client render match, then it switches on where supported.
+  const canShareFiles = React.useSyncExternalStore(noopSubscribe, browserCanShareFiles, () => false);
+  const [sharing, setSharing] = React.useState(false);
+
+  async function share() {
+    setSharing(true);
+    try {
+      const res = await fetch(`/api/courier-slip/${orderId}?size=label`, { cache: "no-store" });
+      if (!res.ok) throw new Error(String(res.status));
+      const blob = await res.blob();
+      const file = new File([blob], `courier-slip-${orderId}.pdf`, { type: "application/pdf" });
+      await navigator.share({ files: [file], title: "Courier slip" });
+    } catch (err) {
+      // Closing the share sheet is not an error.
+      if (!(err instanceof DOMException && err.name === "AbortError")) {
+        toast.error("Could not share the slip. Use Print slip or PDF instead.");
+      }
+    } finally {
+      setSharing(false);
+    }
+  }
+
   async function copy() {
     try {
       await navigator.clipboard.writeText(shippingAsText(shipping));
@@ -55,12 +99,25 @@ export function OrderShippingCard({
           <Button variant="outline" size="sm" onClick={copy}>
             <Copy className="size-4" /> Copy
           </Button>
-          <Button variant="outline" size="sm" render={<a href={`/api/courier-slip/${orderId}?size=label`} target="_blank" rel="noopener" />}>
-            <Printer className="size-4" /> Courier slip
+          <Button size="sm" className="min-h-11 sm:min-h-8" render={<a href={`/admin/orders/${orderId}/slip?size=label`} target="_self" />}>
+            <Printer className="size-4" /> Print slip
           </Button>
-          <Button variant="ghost" size="sm" render={<a href={`/api/courier-slip/${orderId}?size=A4`} target="_blank" rel="noopener" />}>
+          <Button variant="ghost" size="sm" className="min-h-11 sm:min-h-8" render={<a href={`/admin/orders/${orderId}/slip?size=A4`} target="_self" />}>
             On A4
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="min-h-11 sm:min-h-8"
+            render={<a href={`/api/courier-slip/${orderId}?size=label`} download={`courier-slip-${orderId}.pdf`} />}
+          >
+            <Download className="size-4" /> PDF
+          </Button>
+          {canShareFiles ? (
+            <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={share} disabled={sharing}>
+              <Share2 className="size-4" /> {sharing ? "Preparing…" : "Share"}
+            </Button>
+          ) : null}
         </div>
       </div>
       <div className="mt-3 grid gap-1 text-sm sm:grid-cols-2 sm:gap-x-6">
