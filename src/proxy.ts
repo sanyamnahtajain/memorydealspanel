@@ -45,7 +45,16 @@ import { checkAdminSession } from "@/server/auth/admin-session-check";
 /** Admin routes that must remain reachable without a session. */
 const ADMIN_PUBLIC_PATHS = ["/admin/login"];
 
+/**
+ * Public files whose names merely start with "/admin": the admin app's
+ * manifest is fetched by the browser WITHOUT cookies, so it must never be sent
+ * to the login page (29 Dec: that kept the admin app from installing as its
+ * own app).
+ */
+const ADMIN_PUBLIC_FILES = new Set(["/admin.webmanifest"]);
+
 function isAdminPublic(pathname: string): boolean {
+  if (ADMIN_PUBLIC_FILES.has(pathname)) return true;
   return ADMIN_PUBLIC_PATHS.some(
     (base) => pathname === base || pathname.startsWith(`${base}/`),
   );
