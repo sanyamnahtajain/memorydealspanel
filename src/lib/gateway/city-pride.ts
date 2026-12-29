@@ -27,6 +27,8 @@ export type PrideImage = {
   width: number;
   height: number;
   alt: string;
+  /** Optional smaller file of the same picture for phones. */
+  small?: { src: string; width: number; height: number };
 };
 
 export type PrideIcon =
@@ -50,6 +52,48 @@ export type PridePlace = {
   image?: PrideImage;
 };
 
+/**
+ * The person who welcomes shops on a city site's shop-code page (owner
+ * request, 29 Dec 2026). `small` is the phone file, `large` the tablet /
+ * desktop file — the same picture at two widths, both in public/brand/.
+ */
+export type PrideHost = {
+  small: PrideImage;
+  large: PrideImage;
+  /** Shown under the picture, e.g. "Raghav". */
+  name: string;
+  /** e.g. "Owner, The Memory Deals Faridabad". */
+  role: string;
+};
+
+/**
+ * Raghav's portrait (made with Gemini from his photos). Two versions are in
+ * public/brand/ while the team picks one — switch by changing ONE line:
+ * `RAGHAV_PORTRAIT = RAGHAV_PORTRAITS.v1` (or `.v2`).
+ */
+const RAGHAV_PORTRAITS = {
+  /** Pixar-style, square. */
+  v1: {
+    small: { src: "/brand/raghav-host-v1-400.webp", width: 400, height: 400 },
+    large: { src: "/brand/raghav-host-v1-880.webp", width: 880, height: 880 },
+  },
+  /** Sharper, made from three photos, 4:5. */
+  v2: {
+    small: { src: "/brand/raghav-host-v2-400.webp", width: 400, height: 501 },
+    large: { src: "/brand/raghav-host-v2-880.webp", width: 880, height: 1102 },
+  },
+} as const;
+const RAGHAV_PORTRAIT = RAGHAV_PORTRAITS.v2;
+
+const RAGHAV_ALT = "Raghav, owner of The Memory Deals Faridabad, smiling in his mobile accessories shop with a phone in his hand";
+
+export const RAGHAV_HOST: PrideHost = {
+  small: { ...RAGHAV_PORTRAIT.small, alt: RAGHAV_ALT },
+  large: { ...RAGHAV_PORTRAIT.large, alt: RAGHAV_ALT },
+  name: "Raghav",
+  role: "Owner, The Memory Deals Faridabad",
+};
+
 export type CityPrideEntry = {
   /** Display name of the city. */
   city: string;
@@ -57,6 +101,8 @@ export type CityPrideEntry = {
   aliases?: string[];
   /** Optional wide banner picture for the city. */
   hero?: PrideImage;
+  /** Optional host who welcomes shops on the shop-code page. */
+  host?: PrideHost;
   /** The city's places, most loved first. */
   places: PridePlace[];
 };
@@ -64,6 +110,15 @@ export type CityPrideEntry = {
 export const CITY_PRIDE: readonly CityPrideEntry[] = [
   {
     city: "Faridabad",
+    // Made with Gemini (29 Dec 2026), watermark cropped off.
+    hero: {
+      src: "/brand/faridabad-hero.webp",
+      width: 1325,
+      height: 794,
+      small: { src: "/brand/faridabad-hero-800.webp", width: 800, height: 479 },
+      alt: "Faridabad at golden hour: Raja Nahar Singh Palace, the Surajkund mela gateway, Badkhal Lake below the Aravalli hills, the metro and the city's industry",
+    },
+    host: RAGHAV_HOST,
     places: [
       {
         id: "surajkund",
@@ -148,6 +203,8 @@ export type CityPride = {
   places: PridePlace[];
   /** The first matched city's banner picture, if it has one. */
   hero: PrideImage | null;
+  /** The first matched city's host, if it has one. */
+  host: PrideHost | null;
 };
 
 /** "A", "A & B", "A, B & C". */
@@ -190,5 +247,6 @@ export function pickCityPride(
 
   const cities = matched.map((e) => e.city);
   const hero = matched.find((e) => e.hero)?.hero ?? null;
-  return { cities, title: joinCities(cities), places, hero };
+  const host = matched.find((e) => e.host)?.host ?? null;
+  return { cities, title: joinCities(cities), places, hero, host };
 }

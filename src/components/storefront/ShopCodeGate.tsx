@@ -103,12 +103,15 @@ export interface ShopCodeGateProps {
    * whose own header already carries that copy. The illustration stays.
    */
   showHeading?: boolean;
+  /** Hide the key-and-lock picture (a host page with its own art). */
+  showIllustration?: boolean;
   className?: string;
 }
 
 export function ShopCodeGate({
   onPassed,
   showHeading = true,
+  showIllustration = true,
   className,
 }: ShopCodeGateProps) {
   const [code, setCode] = React.useState("");
@@ -174,9 +177,11 @@ export function ShopCodeGate({
         className,
       )}
     >
-      <div className="mb-3 text-muted-foreground">
-        <ShopCodeIllustration className="h-24 w-30" />
-      </div>
+      {showIllustration ? (
+        <div className="mb-3 text-muted-foreground">
+          <ShopCodeIllustration className="h-24 w-30" />
+        </div>
+      ) : null}
 
       {showHeading ? (
         <>

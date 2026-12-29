@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 import { CITY_PRIDE, cityKey, joinCities, pickCityPride, type CityPrideEntry } from "./city-pride";
 
@@ -43,8 +45,12 @@ describe("pickCityPride", () => {
     expect(ids.length).toBe(CITY_PRIDE.reduce((n, e) => n + e.places.length, 0));
   });
 
-  it("has no picture until one is added, then uses the first city's", () => {
-    expect(pickCityPride(["Faridabad"])?.hero).toBeNull();
+  it("uses the first matched city's picture and host, none for a city without", () => {
+    expect(pickCityPride(["Faridabad"])?.hero?.src).toBe("/brand/faridabad-hero.webp");
+    expect(pickCityPride(["Faridabad"])?.host?.name).toBe("Raghav");
+    expect(pickCityPride(["Ballabgarh"])?.hero).toBeNull();
+    expect(pickCityPride(["Ballabgarh"])?.host).toBeNull();
+    expect(pickCityPride(["Ballabgarh", "Faridabad"])?.host?.name).toBe("Raghav");
     const hero = { src: "/brand/x.webp", width: 1600, height: 700, alt: "X" };
     const registry: CityPrideEntry[] = [
       { city: "Alpha", places: [] },
@@ -66,5 +72,16 @@ describe("joinCities", () => {
     expect(joinCities(["A"])).toBe("A");
     expect(joinCities(["A", "B"])).toBe("A & B");
     expect(joinCities(["A", "B", "C"])).toBe("A, B & C");
+  });
+
+  it("never points at a picture file that is not in public/", () => {
+    const files: string[] = [];
+    for (const e of CITY_PRIDE) {
+      if (e.hero) files.push(e.hero.src, ...(e.hero.small ? [e.hero.small.src] : []));
+      if (e.host) files.push(e.host.small.src, e.host.large.src);
+      for (const p of e.places) if (p.image) files.push(p.image.src);
+    }
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) expect(existsSync(join(process.cwd(), "public", f)), f).toBe(true);
   });
 });
