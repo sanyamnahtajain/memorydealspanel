@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { APP_NAME } from "@/lib/constants";
+import { getDeliveryReach } from "@/server/services/delivery-reach";
 import { currentGateway, hasPassedEntryGate, storefrontGateEnabled } from "@/server/auth/entry-gate";
 import { getSlabyBranding } from "@/server/services/store-settings";
 import { slabyPlacementOn } from "@/lib/slaby/branding";
@@ -53,6 +54,8 @@ export default async function GatePage({
   // welcome line and area cities, all from admin › Settings › Sites.
   const gateway = await currentGateway();
   const site = gateway ? { name: gateway.name, cities: gateway.localCities, welcome: gateway.welcome } : null;
+  // The main site's wall shows where we deliver (counts only, cached).
+  const reach = gateway ? null : await getDeliveryReach();
 
-  return <GatePageClient destination={destination} showSlaby={slaby} site={site} />;
+  return <GatePageClient destination={destination} showSlaby={slaby} site={site} reach={reach} />;
 }
