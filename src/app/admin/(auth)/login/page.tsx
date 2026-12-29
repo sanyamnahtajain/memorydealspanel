@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { AdminLoginRedirectForm } from "./AdminLoginRedirectForm";
 
 export const metadata: Metadata = {
-  title: "Admin sign in — MemoryDeals",
+  title: "Admin sign in",
   robots: { index: false, follow: false },
 };
 

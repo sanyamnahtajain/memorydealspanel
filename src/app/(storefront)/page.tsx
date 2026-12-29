@@ -37,7 +37,8 @@ import { pickCityPride } from "@/lib/gateway/city-pride";
 import { CityPrideSection } from "@/components/storefront/pride/CityPride";
 
 export const metadata: Metadata = {
-  title: `${APP_NAME} — Wholesale mobile accessories`,
+  // Absolute: the brand leads here, so the layout must not add it again.
+  title: { absolute: `${APP_NAME} — Wholesale mobile accessories` },
   description:
     "Browse The Memory Deals wholesale catalog of mobile accessories — cases, chargers, cables, audio and more. Approved retailers unlock live trade pricing.",
 };

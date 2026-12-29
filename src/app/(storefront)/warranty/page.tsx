@@ -19,7 +19,7 @@ import { listReelsByIds } from "@/server/services/reels";
 export async function generateMetadata(): Promise<Metadata> {
   const page = await getWarrantyPageCached();
   return {
-    title: `${page.title} — ${APP_NAME}`,
+    title: `${page.title}`,
     description: page.intro.slice(0, 160) || `How replacement works at ${APP_NAME}.`,
   };
 }

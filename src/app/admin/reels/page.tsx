@@ -16,7 +16,7 @@ import {
 import { ReelManager } from "@/components/admin/reels/ReelManager";
 
 export const metadata: Metadata = {
-  title: "Reels — MemoryDeals Admin",
+  title: "Reels",
   robots: { index: false, follow: false },
 };
 

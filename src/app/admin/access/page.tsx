@@ -17,7 +17,7 @@ import { ACCESS_PAGE_SIZE, parseAccessView, parseContactFilter } from "@/lib/acc
 import { AccessBoardView } from "@/components/admin/access/AccessBoardView";
 
 export const metadata: Metadata = {
-  title: "Shop access — MemoryDeals Admin",
+  title: "Shop access",
   robots: { index: false, follow: false },
 };
 

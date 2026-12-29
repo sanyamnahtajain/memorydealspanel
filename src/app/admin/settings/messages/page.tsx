@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/common";
 import { TemplatesManager } from "@/components/admin/messages/TemplatesManager";
 
 export const metadata: Metadata = {
-  title: "Message templates — MemoryDeals Admin",
+  title: "Message templates",
   robots: { index: false, follow: false },
 };
 

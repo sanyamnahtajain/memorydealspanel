@@ -53,7 +53,7 @@ import {
 } from "./interactive-demos";
 
 export const metadata: Metadata = {
-  title: "Design gallery · MemoryDeals",
+  title: "Design gallery",
   robots: { index: false, follow: false },
 };
 

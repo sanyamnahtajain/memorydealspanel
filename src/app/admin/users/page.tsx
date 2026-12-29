@@ -14,7 +14,7 @@ import {
 } from "@/components/admin/audit/RecentActivityPanel";
 
 export const metadata: Metadata = {
-  title: "Users — MemoryDeals Admin",
+  title: "Users",
   robots: { index: false, follow: false },
 };
 

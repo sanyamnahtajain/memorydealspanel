@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/common";
 import { SlabyBrandingForm } from "@/components/admin/settings/SlabyBrandingForm";
 
 export const metadata: Metadata = {
-  title: "Slaby branding — MemoryDeals Admin",
+  title: "Slaby branding",
   robots: { index: false, follow: false },
 };
 

@@ -10,7 +10,7 @@ import { PageHeader } from "@/components/common";
 import { BillingGroupsManager } from "@/components/admin/billing-groups/BillingGroupsManager";
 
 export const metadata: Metadata = {
-  title: "Billing groups — MemoryDeals Admin",
+  title: "Billing groups",
   robots: { index: false, follow: false },
 };
 

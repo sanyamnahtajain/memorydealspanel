@@ -11,7 +11,7 @@ import { PageHeader } from "@/components/common";
 import { DeviceModelManager } from "@/components/admin/models/DeviceModelManager";
 
 export const metadata: Metadata = {
-  title: "Device models — MemoryDeals Admin",
+  title: "Device models",
   robots: { index: false, follow: false },
 };
 

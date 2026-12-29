@@ -14,7 +14,7 @@ import { PageHeader } from "@/components/common";
 import { BrandPageEditor, type EditorCategory } from "@/components/admin/brands/BrandPageEditor";
 
 export const metadata: Metadata = {
-  title: "Brand page — MemoryDeals Admin",
+  title: "Brand page",
   robots: { index: false, follow: false },
 };
 

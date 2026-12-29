@@ -11,7 +11,7 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { buttonVariants } from "@/components/ui/button";
 
 export const metadata: Metadata = {
-  title: "Sites — MemoryDeals Admin",
+  title: "Sites",
   robots: { index: false, follow: false },
 };
 

@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/common";
 import { TaxSettingsForm } from "@/components/admin/settings/TaxSettingsForm";
 
 export const metadata: Metadata = {
-  title: "Tax settings — MemoryDeals Admin",
+  title: "Tax settings",
   robots: { index: false, follow: false },
 };
 

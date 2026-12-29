@@ -25,7 +25,7 @@ import {
 import type { PendingRequest } from "@/components/admin/requests/ApprovalSwipeDeck";
 
 export const metadata: Metadata = {
-  title: "Access requests — MemoryDeals Admin",
+  title: "Access requests",
   robots: { index: false, follow: false },
 };
 

@@ -12,7 +12,7 @@ import { PageHeader } from "@/components/common";
 import { ProductEditorForm } from "@/components/admin/products/ProductEditorForm";
 
 export const metadata: Metadata = {
-  title: "New product — MemoryDeals Admin",
+  title: "New product",
   robots: { index: false, follow: false },
 };
 

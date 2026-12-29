@@ -12,7 +12,7 @@ import { MarkDoneButton } from "./MarkDoneButton";
 import { ReasonText } from "./ReasonText";
 
 export const metadata: Metadata = {
-  title: "Contact messages — MemoryDeals Admin",
+  title: "Contact messages",
   robots: { index: false, follow: false },
 };
 

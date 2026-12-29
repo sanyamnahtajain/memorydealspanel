@@ -4,7 +4,7 @@ import { APP_NAME, LEGAL_UPDATED } from "@/lib/constants";
 import { ContentPage } from "@/components/storefront/ContentPage";
 
 export const metadata: Metadata = {
-  title: `Terms & conditions — ${APP_NAME}`,
+  title: `Terms & conditions`,
   description: `The terms that govern your use of ${APP_NAME}.`,
 };
 

@@ -24,7 +24,7 @@ import { OfferBoard } from "@/components/admin/access/OfferBoard";
 import { OfferSetup } from "@/components/admin/access/OfferSetup";
 
 export const metadata: Metadata = {
-  title: "Price offer — MemoryDeals Admin",
+  title: "Price offer",
   robots: { index: false, follow: false },
 };
 

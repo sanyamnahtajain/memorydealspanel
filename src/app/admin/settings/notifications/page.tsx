@@ -11,7 +11,7 @@ import { NotificationSettingsPanel } from "@/components/notify/NotificationSetti
 import { SoundLibrary } from "@/components/notify/SoundLibrary";
 
 export const metadata: Metadata = {
-  title: "Notifications — MemoryDeals Admin",
+  title: "Notifications",
   robots: { index: false, follow: false },
 };
 

@@ -9,7 +9,7 @@ import {
   listCustomerOrders,
 } from "@/server/services/admin-orders";
 import { cartCountForViewer } from "@/server/services/cart";
-import { APP_NAME, PAGE_SIZES } from "@/lib/constants";
+import { PAGE_SIZES } from "@/lib/constants";
 import { StorefrontShell } from "@/components/shell/StorefrontShell";
 import { PageHeader } from "@/components/common/PageHeader";
 import { EmptyState } from "@/components/common/EmptyState";
@@ -28,7 +28,7 @@ import type { OrderHistoryRow } from "@/components/storefront/orders/types";
  * customer sees their orders with totals hidden (no amount in the payload).
  */
 export const metadata: Metadata = {
-  title: `Your orders — ${APP_NAME}`,
+  title: `Your orders`,
   robots: { index: false, follow: false },
 };
 

@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/common";
 import { EntryGateForm } from "@/components/admin/settings/EntryGateForm";
 
 export const metadata: Metadata = {
-  title: "Shop code — MemoryDeals Admin",
+  title: "Shop code",
   robots: { index: false, follow: false },
 };
 

@@ -129,7 +129,7 @@ export async function generateMetadata({
   const { slug } = await params;
   const product = await getBySlugAnonCached(slug);
   if (!product) {
-    return { title: `Product not found — ${APP_NAME}` };
+    return { title: `Product not found` };
   }
 
   const title = product.brand

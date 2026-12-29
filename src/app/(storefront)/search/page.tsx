@@ -40,7 +40,7 @@ import {
 import { parseSelection } from "@/components/storefront/filters/types";
 
 export const metadata: Metadata = {
-  title: "Search — MemoryDeals",
+  title: "Search",
   description: "Search the MemoryDeals wholesale catalogue by product or brand.",
   robots: { index: false, follow: false },
 };

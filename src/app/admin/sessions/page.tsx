@@ -11,7 +11,7 @@ import { SessionsTabs } from "@/components/admin/sessions";
 import { toRow } from "@/components/admin/sessions/SessionsForUser";
 
 export const metadata: Metadata = {
-  title: "Sessions — MemoryDeals Admin",
+  title: "Sessions",
   robots: { index: false, follow: false },
 };
 

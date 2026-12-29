@@ -16,7 +16,7 @@ import {
 import { BannerManager } from "@/components/admin/banners/BannerManager";
 
 export const metadata: Metadata = {
-  title: "Banners — MemoryDeals Admin",
+  title: "Banners",
   robots: { index: false, follow: false },
 };
 

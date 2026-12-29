@@ -19,7 +19,7 @@ import {
 } from "@/components/admin/categories/CategoryManager";
 
 export const metadata: Metadata = {
-  title: "Categories — MemoryDeals Admin",
+  title: "Categories",
   robots: { index: false, follow: false },
 };
 

@@ -43,7 +43,7 @@ import { catalogImageUrl } from "@/lib/image-loader";
 import { isSmallPhoto, SMALL_PHOTO_EDGE } from "@/lib/photo-quality";
 
 export const metadata: Metadata = {
-  title: "Products — MemoryDeals Admin",
+  title: "Products",
   robots: { index: false, follow: false },
 };
 

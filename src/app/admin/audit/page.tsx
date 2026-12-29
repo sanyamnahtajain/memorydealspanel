@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Pager } from "@/components/common/Pager";
 
 export const metadata: Metadata = {
-  title: "Audit log — MemoryDeals Admin",
+  title: "Audit log",
   robots: { index: false, follow: false },
 };
 

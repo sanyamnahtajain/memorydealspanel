@@ -4,7 +4,7 @@ import { APP_NAME, LEGAL_UPDATED } from "@/lib/constants";
 import { ContentPage } from "@/components/storefront/ContentPage";
 
 export const metadata: Metadata = {
-  title: `Privacy policy — ${APP_NAME}`,
+  title: `Privacy policy`,
   description: `How ${APP_NAME} collects, uses and protects your information.`,
 };
 

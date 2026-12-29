@@ -4,7 +4,7 @@ import { APP_NAME } from "@/lib/constants";
 import { ContentPage } from "@/components/storefront/ContentPage";
 
 export const metadata: Metadata = {
-  title: `About us — ${APP_NAME}`,
+  title: `About us`,
   description: `${APP_NAME} is a wholesale supplier of mobile accessories, offering trade prices to approved retail buyers.`,
 };
 

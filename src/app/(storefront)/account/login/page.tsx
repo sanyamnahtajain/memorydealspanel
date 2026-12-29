@@ -8,7 +8,7 @@ import { getSlabyBranding } from "@/server/services/store-settings";
 import { slabyPlacementOn } from "@/lib/slaby/branding";
 
 export const metadata: Metadata = {
-  title: "Sign in — MemoryDeals",
+  title: "Sign in",
   robots: { index: false, follow: false },
 };
 

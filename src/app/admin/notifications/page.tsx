@@ -11,7 +11,7 @@ import { prisma } from "@/server/db";
 import { objectIdSchema } from "@/lib/schemas/shared";
 
 export const metadata: Metadata = {
-  title: "Send a message — MemoryDeals Admin",
+  title: "Send a message",
   robots: { index: false, follow: false },
 };
 

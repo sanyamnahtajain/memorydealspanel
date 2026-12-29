@@ -20,7 +20,7 @@ import { withSiteFields } from "@/components/admin/products-grid/siteColumns";
 import { loadGridSiteColumns } from "@/server/services/site-prices";
 
 export const metadata: Metadata = {
-  title: "Bulk edit — MemoryDeals Admin",
+  title: "Bulk edit",
   robots: { index: false, follow: false },
 };
 

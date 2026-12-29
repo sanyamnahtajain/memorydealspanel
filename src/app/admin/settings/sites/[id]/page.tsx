@@ -14,7 +14,7 @@ import { getSiteCoverage } from "@/server/services/site-prices";
 import { SitePricesCard } from "@/components/admin/site-prices/SitePricesCard";
 
 export const metadata: Metadata = {
-  title: "Site — MemoryDeals Admin",
+  title: "Site",
   robots: { index: false, follow: false },
 };
 

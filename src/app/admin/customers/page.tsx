@@ -27,7 +27,7 @@ import { gatewayBadgeSources, listGatewaysCached } from "@/server/services/gatew
 import { gatewayBadgeFor, type GatewayBadgeSource } from "@/lib/gateway/config";
 
 export const metadata: Metadata = {
-  title: "Customers — MemoryDeals Admin",
+  title: "Customers",
   robots: { index: false, follow: false },
 };
 

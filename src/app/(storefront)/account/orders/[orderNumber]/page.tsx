@@ -7,7 +7,6 @@ import { getCustomerOrderByNumber } from "@/server/services/admin-orders";
 import { courierLabel, shippingAddressLines } from "@/lib/shipping";
 import { listOrderRevisions, toOrderRevisionDTO } from "@/server/services/order-edits";
 import { cartCountForViewer } from "@/server/services/cart";
-import { APP_NAME } from "@/lib/constants";
 import { StorefrontShell } from "@/components/shell/StorefrontShell";
 import { PageHeader } from "@/components/common/PageHeader";
 import { FadeUp } from "@/components/motion/primitives";
@@ -19,7 +18,7 @@ import type {
 import { toOrderBillingView } from "@/components/orders/billing/types";
 
 export const metadata: Metadata = {
-  title: `Order — ${APP_NAME}`,
+  title: `Order`,
   robots: { index: false, follow: false },
 };
 

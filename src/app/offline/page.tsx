@@ -5,7 +5,7 @@ import { WifiOffIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = {
-  title: "Offline — MemoryDeals",
+  title: "Offline",
   description: "You are currently offline.",
 };
 

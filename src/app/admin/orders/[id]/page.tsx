@@ -27,7 +27,7 @@ import { canAdminEditOrder } from "@/lib/order-edits";
 import { toOrderBillingView } from "@/components/orders/billing/types";
 
 export const metadata: Metadata = {
-  title: "Order — MemoryDeals Admin",
+  title: "Order",
   robots: { index: false, follow: false },
 };
 

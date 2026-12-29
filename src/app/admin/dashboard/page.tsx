@@ -51,7 +51,7 @@ import { countFeedbackDue, getFeedbackSettings } from "@/server/services/order-f
 import { getDashboardInsights } from "@/server/services/dashboard-insights";
 
 export const metadata: Metadata = {
-  title: "Dashboard — MemoryDeals Admin",
+  title: "Dashboard",
   robots: { index: false, follow: false },
 };
 

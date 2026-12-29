@@ -9,7 +9,6 @@ import { resolveViewer } from "@/server/auth/viewer";
 import { canSeePrices, isCustomer } from "@/server/types/viewer";
 import { getOrderForCustomer } from "@/server/services/orders";
 import { cartCountForViewer } from "@/server/services/cart";
-import { APP_NAME } from "@/lib/constants";
 import { formatPaise } from "@/lib/money";
 import { StorefrontShell } from "@/components/shell/StorefrontShell";
 import { EmptyState } from "@/components/common/EmptyState";
@@ -37,7 +36,7 @@ import type { OrderItemSnapshot } from "@/server/services/orders";
  *    they are only rendered when the viewer is price-authorised.
  */
 export const metadata: Metadata = {
-  title: `Order placed — ${APP_NAME}`,
+  title: `Order placed`,
   robots: { index: false, follow: false },
 };
 

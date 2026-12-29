@@ -11,7 +11,7 @@ import { TrashList, TRASH_RETENTION_DAYS } from "@/components/admin/trash";
 import type { TrashedProduct } from "@/components/admin/trash";
 
 export const metadata: Metadata = {
-  title: "Trash — MemoryDeals Admin",
+  title: "Trash",
   robots: { index: false, follow: false },
 };
 

@@ -10,7 +10,8 @@ import {
 import { APP_NAME } from "@/lib/constants";
 
 export const metadata: Metadata = {
-  title: `${APP_NAME} — back shortly`,
+  // Absolute: the brand leads here, so the layout must not add it again.
+  title: { absolute: `${APP_NAME} — back shortly` },
   // Nothing here should be indexed; the shop is temporarily dark.
   robots: { index: false, follow: false },
 };

@@ -13,7 +13,7 @@ import {
 } from "@/components/admin/roles/RolesManager";
 
 export const metadata: Metadata = {
-  title: "Roles — MemoryDeals Admin",
+  title: "Roles",
   robots: { index: false, follow: false },
 };
 

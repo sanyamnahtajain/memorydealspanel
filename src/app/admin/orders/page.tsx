@@ -24,7 +24,7 @@ import type { OrderStatus } from "@prisma/client";
 import { ORDER_STATUSES } from "@/components/storefront/orders/order-status";
 
 export const metadata: Metadata = {
-  title: "Orders — MemoryDeals Admin",
+  title: "Orders",
   robots: { index: false, follow: false },
 };
 

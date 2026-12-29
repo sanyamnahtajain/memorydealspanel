@@ -13,7 +13,6 @@ import { getDeliveryRules, getCartNotice, getDeliveryTerms, getMinOrderValuePais
 import { parseStoredShipping, prefillShipping } from "@/lib/shipping";
 import { gatewayById } from "@/server/services/gateways";
 import type { DeliveryStep } from "@/components/storefront/cart/DeliveryDetailsSheet";
-import { APP_NAME } from "@/lib/constants";
 import { StorefrontShell } from "@/components/shell/StorefrontShell";
 import { PageHeader } from "@/components/common/PageHeader";
 import { EmptyState } from "@/components/common/EmptyState";
@@ -37,7 +36,7 @@ import { CartView, type CartLineData } from "./CartView";
  *    embedded on the page.
  */
 export const metadata: Metadata = {
-  title: `Your cart — ${APP_NAME}`,
+  title: `Your cart`,
   robots: { index: false, follow: false },
 };
 

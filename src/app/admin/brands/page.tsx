@@ -16,7 +16,7 @@ import {
 import { BrandManager } from "@/components/admin/brands/BrandManager";
 
 export const metadata: Metadata = {
-  title: "Brands — MemoryDeals Admin",
+  title: "Brands",
   robots: { index: false, follow: false },
 };
 

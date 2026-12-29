@@ -11,7 +11,7 @@ import {
 import { ContactPageClient } from "@/components/storefront/contact/ContactPageClient";
 
 export const metadata: Metadata = {
-  title: `Contact us — ${APP_NAME}`,
+  title: `Contact us`,
   description: `Write to ${APP_NAME} — we will call you back.`,
 };
 

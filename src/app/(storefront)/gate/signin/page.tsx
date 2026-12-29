@@ -25,7 +25,7 @@ import { slabyPlacementOn } from "@/lib/slaby/branding";
  * they are Raghav's known customers, so they have it.
  */
 export const metadata: Metadata = {
-  title: `Sign in — ${APP_NAME}`,
+  title: `Sign in`,
   robots: { index: false, follow: false },
 };
 

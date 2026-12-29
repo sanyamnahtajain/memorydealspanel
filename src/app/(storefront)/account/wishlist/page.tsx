@@ -6,7 +6,6 @@ import { resolveViewer } from "@/server/auth/viewer";
 import { isCustomer } from "@/server/types/viewer";
 import { listWishlist, wishlistCount } from "@/server/services/wishlist";
 import { cartCountForViewer } from "@/server/services/cart";
-import { APP_NAME } from "@/lib/constants";
 import { StorefrontShell } from "@/components/shell/StorefrontShell";
 import { PageHeader } from "@/components/common/PageHeader";
 import { EmptyState } from "@/components/common/EmptyState";
@@ -31,7 +30,7 @@ import { WishlistGrid, type WishlistCardData } from "./WishlistCard";
  *    amount is embedded for a non-approved viewer anywhere on this page.
  */
 export const metadata: Metadata = {
-  title: `Your wishlist — ${APP_NAME}`,
+  title: `Your wishlist`,
   robots: { index: false, follow: false },
 };
 

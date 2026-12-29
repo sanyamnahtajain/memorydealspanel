@@ -63,14 +63,14 @@ export async function generateMetadata({
   const { slug } = await params;
   const category = await getBySlug(slug);
   if (!category) {
-    return { title: "Category not found — MemoryDeals" };
+    return { title: "Category not found" };
   }
   // NOTE: metadata is price-free by construction.
   return {
-    title: `${category.name} — MemoryDeals`,
+    title: `${category.name}`,
     description: `Browse ${category.name} in the MemoryDeals wholesale catalogue. Approved buyers unlock live trade pricing.`,
     openGraph: {
-      title: `${category.name} — MemoryDeals`,
+      title: `${category.name} — The Memory Deals`,
       type: "website",
     },
   };
@@ -201,7 +201,10 @@ export default async function CategoryPage({
         emptyDescription="We're adding stock here soon — check back shortly."
         savedProductIds={wishlistState.savedProductIds}
         filterSlot={
+          // Keyed: a server-built element in this slot trips React's list-key
+          // check where the listing places it beside the sort control.
           <ListingFilters
+            key="filters"
             contextFacet={{
               param: "brand",
               title: "Brand",

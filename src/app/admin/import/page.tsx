@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/common";
 import { ImportTabs } from "@/components/admin/import/ImportTabs";
 
 export const metadata: Metadata = {
-  title: "Import — MemoryDeals Admin",
+  title: "Import",
   robots: { index: false, follow: false },
 };
 

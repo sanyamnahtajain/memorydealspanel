@@ -42,7 +42,7 @@ import { ShippingSettingsForm } from "@/components/admin/settings/ShippingSettin
 import { SeasonalForm } from "@/components/admin/settings/SeasonalForm";
 
 export const metadata: Metadata = {
-  title: "Settings — MemoryDeals Admin",
+  title: "Settings",
   robots: { index: false, follow: false },
 };
 

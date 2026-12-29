@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
-import { APP_NAME } from "@/lib/constants";
 import { currentGateway, hasPassedEntryGate, storefrontGateEnabled } from "@/server/auth/entry-gate";
 import { getSlabyBranding } from "@/server/services/store-settings";
 import { slabyPlacementOn } from "@/lib/slaby/branding";
@@ -22,7 +21,7 @@ import { GatePageClient } from "./GatePageClient";
  * end to end — turning the gate off removes it everywhere, including here.
  */
 export const metadata: Metadata = {
-  title: `Enter the shop code — ${APP_NAME}`,
+  title: `Enter the shop code`,
   robots: { index: false, follow: false },
 };
 

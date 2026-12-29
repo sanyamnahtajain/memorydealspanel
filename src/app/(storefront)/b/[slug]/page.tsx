@@ -67,11 +67,11 @@ export async function generateMetadata({
 }: BrandPageProps): Promise<Metadata> {
   const { slug } = await params;
   const brand = await getBrandBySlug(slug);
-  if (!brand) return { title: "Brand not found — MemoryDeals" };
+  if (!brand) return { title: "Brand not found" };
   return {
-    title: `${brand.name} — MemoryDeals`,
+    title: `${brand.name}`,
     description: `Browse ${brand.name} products by category in the MemoryDeals wholesale catalogue. Approved buyers unlock live trade pricing.`,
-    openGraph: { title: `${brand.name} — MemoryDeals`, type: "website" },
+    openGraph: { title: `${brand.name} — The Memory Deals`, type: "website" },
   };
 }
 
@@ -169,7 +169,8 @@ export default async function BrandPage({
       savedProductIds={wishlistState.savedProductIds}
       // The rail IS the category filter here, so the chip bar keeps only
       // stock (never a brand facet — you are already inside one brand).
-      filterSlot={<ListingFilters contextFacet={null} stockCounts={stockCounts} />}
+      // Keyed: see the category page (React list-key check on this slot).
+      filterSlot={<ListingFilters key="filters" contextFacet={null} stockCounts={stockCounts} />}
       toolbarBleed={!showRail}
     />
   );

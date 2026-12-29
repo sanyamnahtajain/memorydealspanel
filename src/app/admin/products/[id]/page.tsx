@@ -35,7 +35,7 @@ import {
 } from "@/components/admin/audit/AuditLogPreview";
 
 export const metadata: Metadata = {
-  title: "Edit product — MemoryDeals Admin",
+  title: "Edit product",
   robots: { index: false, follow: false },
 };
 

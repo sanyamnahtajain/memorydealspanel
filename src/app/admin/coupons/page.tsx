@@ -12,7 +12,7 @@ import { PageHeader } from "@/components/common";
 import { CouponsManager } from "@/components/admin/coupons/CouponsManager";
 
 export const metadata: Metadata = {
-  title: "Coupons — MemoryDeals Admin",
+  title: "Coupons",
   robots: { index: false, follow: false },
 };
 
