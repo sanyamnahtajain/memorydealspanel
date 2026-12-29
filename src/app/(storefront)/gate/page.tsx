@@ -55,9 +55,9 @@ export default async function GatePage({
   // welcome line and area cities, all from admin › Settings › Sites.
   const gateway = await currentGateway();
   const site = gateway ? { name: gateway.name, cities: gateway.localCities, welcome: gateway.welcome } : null;
-  // A city site with a host page shows real products (picture + name only,
+  // A city site with its own shop page shows real products (picture + name only,
   // never a price) and the brands we stock. Empty on any failure or delay.
-  const showcase = site && pickCityPride(site.cities)?.host ? await loadGateShowcase() : null;
+  const showcase = site && pickCityPride(site.cities)?.store ? await loadGateShowcase() : null;
 
   return (
     <GatePageClient

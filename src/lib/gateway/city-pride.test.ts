@@ -45,17 +45,16 @@ describe("pickCityPride", () => {
     expect(ids.length).toBe(CITY_PRIDE.reduce((n, e) => n + e.places.length, 0));
   });
 
-  it("uses the first matched city's picture and host, none for a city without", () => {
+  it("uses the first matched city's picture and store, none for a city without", () => {
     // Real photos only: no AI-made city banner any more.
     expect(pickCityPride(["Faridabad"])?.hero).toBeNull();
-    expect(pickCityPride(["Faridabad"])?.host?.name).toBe("Raghav");
-    expect(pickCityPride(["Faridabad"])?.host?.photo.src).toBe("/brand/raghav-photo.webp");
+    // Raghav asked for his photo to be removed (29 Dec): no person until the team photo comes.
+    expect(pickCityPride(["Faridabad"])).not.toHaveProperty("host");
     expect(pickCityPride(["Faridabad"])?.store?.address).toMatch(/Sector 15, Faridabad/);
     expect(pickCityPride(["Faridabad"])?.store?.storePhotos?.length).toBe(4);
     expect(pickCityPride(["Ballabgarh"])?.store).toBeNull();
     expect(pickCityPride(["Ballabgarh"])?.hero).toBeNull();
-    expect(pickCityPride(["Ballabgarh"])?.host).toBeNull();
-    expect(pickCityPride(["Ballabgarh", "Faridabad"])?.host?.name).toBe("Raghav");
+    expect(pickCityPride(["Ballabgarh", "Faridabad"])?.store?.address).toMatch(/Sector 15/);
     const hero = { src: "/brand/x.webp", width: 1600, height: 700, alt: "X" };
     const registry: CityPrideEntry[] = [
       { city: "Alpha", places: [] },
@@ -92,7 +91,7 @@ describe("joinCities", () => {
     const files: string[] = [];
     for (const e of CITY_PRIDE) {
       if (e.hero) files.push(e.hero.src, ...(e.hero.small ? [e.hero.small.src] : []));
-      if (e.host) files.push(e.host.photo.src);
+      if (e.store?.teamPhoto) files.push(e.store.teamPhoto.src);
       for (const ph of e.store?.storePhotos ?? []) files.push(ph.src, ...(ph.small ? [ph.small.src] : []));
       for (const p of e.places) if (p.image) files.push(p.image.src);
     }

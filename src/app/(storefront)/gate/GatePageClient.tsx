@@ -60,18 +60,17 @@ export function GatePageClient({
   popular?: GateProduct[];
   brands?: GateBrand[];
 }) {
-  // A city site with a host (Faridabad: Raghav) gets its own page.
+  // A city site with its own shop (Faridabad) gets its own page.
   const pride = site ? pickCityPride(site.cities) : null;
-  if (site && pride?.host) {
+  if (site && pride?.store) {
     return (
       <HostGate
         siteName={site.name}
         welcome={site.welcome}
-        pride={{ ...pride, host: pride.host }}
+        pride={{ ...pride, store: pride.store }}
         brand={
           <div className="flex items-center gap-2.5">
             <Image src="/brand/logo.png" alt="" width={36} height={36} className="rounded-lg border border-foreground/10 bg-white" priority />
-            {/* Colour comes from HostGate (white over the shop photo). */}
             <span className="font-heading text-[15px] font-semibold tracking-tight">{APP_NAME}</span>
             <span className="rounded-md border border-primary/15 bg-white px-2 py-0.5 text-[11px] font-semibold tracking-wide text-primary">
               {site.name}

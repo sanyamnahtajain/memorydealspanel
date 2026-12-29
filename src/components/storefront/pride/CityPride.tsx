@@ -9,14 +9,13 @@
  * cannot hand to <Image>; it has no state or effects.
  *
  * Owner direction (29 Dec 2026): real photos and a clean design — the AI
- * panorama and glow cards "looked AI generated". So: the host's real photo
- * and the real store address when the city has them, the places as plain
- * text, solid surfaces and thin borders. A picture slot without a real photo
- * is simply left out.
+ * panorama and glow cards "looked AI generated". So: the real store photos
+ * and address when the city has them, the places as plain text, solid
+ * surfaces and thin borders. A picture slot without a real photo is left out.
  */
 
 import Image, { type ImageLoader } from "next/image";
-import { MapPin, Navigation } from "lucide-react";
+import { Navigation } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { mapsLink, type CityPride, type PrideImage } from "@/lib/gateway/city-pride";
@@ -59,98 +58,68 @@ export function PrideHero({
 }
 
 export function CityPrideSection({ pride, className }: { pride: CityPride; className?: string }) {
-  const { host, store } = pride;
+  const { store } = pride;
   const photos = store?.storePhotos ?? [];
   const cover = photos[0] ?? null;
   const strip = photos.slice(1, 4);
   return (
-    <section aria-labelledby="home-pride" className={cn("md-reveal", className)}>
-      <div className="overflow-hidden rounded-2xl border border-foreground/10 bg-card">
-        {cover ? (
-          // The real store, with the heading over a soft fade at the bottom only.
-          <div className="relative aspect-[16/10] sm:aspect-[16/7]">
-            <Image loader={photoLoader(cover)} src={cover.src} alt={cover.alt} fill sizes="(min-width: 1152px) 1088px, 100vw" className="object-cover" />
-            <div aria-hidden className="absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-black/75 via-black/35 to-transparent" />
-            <div className="absolute inset-x-0 bottom-0 p-4 text-white [text-shadow:0_1px_8px_rgb(0_0_0/0.45)] sm:p-6">
-              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-white/90">
-                <MapPin aria-hidden className="size-3.5" /> Your local store
-              </p>
-              <h2 id="home-pride" className="mt-1 font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
-                Proud of {pride.title}
-              </h2>
-            </div>
-          </div>
-        ) : null}
+    // Same rules as the shop-code page (owner review, 29 Dec 2026): no text
+    // over photos, no side-scrolling rows, every column min-w-0, and the
+    // person is not shown until the team sends a proper photo.
+    <section aria-labelledby="home-pride" className={cn("min-w-0", className)}>
+      <div className="min-w-0 rounded-2xl border border-foreground/10 bg-card p-4 sm:p-6 md:p-8">
+        <h2 id="home-pride" className="font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+          Your store in {pride.title}
+        </h2>
 
-        <div className="p-4 sm:p-5 md:p-7">
-          {cover ? null : (
-            <>
-              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-primary">
-                <MapPin aria-hidden className="size-3.5" /> Your local store
-              </p>
-              <h2 id="home-pride" className="mt-1.5 font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-                Proud of {pride.title}
-              </h2>
-            </>
-          )}
-
-          {host || store ? (
-            <div className={cn("flex flex-col gap-4 md:flex-row md:items-center md:gap-8", cover ? "" : "mt-4 md:mt-5")}>
-              {host ? (
-                <figure className="flex items-center gap-3.5">
-                  <span className="relative size-16 shrink-0 overflow-hidden rounded-2xl border border-foreground/10 bg-muted md:size-20">
-                    <Image
-                      loader={staticLoader}
-                      src={host.photo.src}
-                      alt={host.photo.alt}
-                      fill
-                      sizes="80px"
-                      className="object-cover object-[50%_25%]"
-                    />
-                  </span>
-                  <figcaption className="min-w-0">
-                    <span className="block text-sm font-semibold text-foreground">{host.name}</span>
-                    <span className="block text-xs text-muted-foreground">{host.role}</span>
-                  </figcaption>
-                </figure>
-              ) : null}
-              {store ? (
-                <div className="min-w-0 md:border-l md:border-foreground/10 md:pl-8">
-                  <p className="text-sm leading-snug text-foreground">{store.address}</p>
-                  <a
-                    href={mapsLink(store)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-foreground/12 px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-                  >
-                    <Navigation aria-hidden className="size-3.5" /> Get directions
-                  </a>
-                </div>
-              ) : null}
+        <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] md:items-center md:gap-8">
+          {cover ? (
+            <div className="relative aspect-video min-w-0 overflow-hidden rounded-2xl bg-muted">
+              <Image loader={photoLoader(cover)} src={cover.src} alt={cover.alt} fill sizes="(min-width: 768px) 60vw, 100vw" className="object-cover" />
             </div>
           ) : null}
-
-          {strip.length > 0 ? (
-            <ul aria-label={`Inside our ${pride.title} store`} className="-mx-4 mt-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 [&::-webkit-scrollbar]:hidden">
-              {strip.map((p) => (
-                <li key={p.src} className="relative aspect-[16/10] w-[72%] shrink-0 snap-start overflow-hidden rounded-xl border border-foreground/10 bg-muted sm:w-auto">
-                  <Image loader={photoLoader(p)} src={p.src} alt={p.alt} fill sizes="(min-width: 640px) 30vw, 72vw" className="object-cover" />
-                </li>
-              ))}
-            </ul>
+          {store ? (
+            <div className="min-w-0">
+              <p className="text-base font-semibold text-foreground">Visit our shop</p>
+              <p className="mt-1 text-sm leading-snug break-words text-muted-foreground">{store.address}</p>
+              <a
+                href={mapsLink(store)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-foreground/15 px-3.5 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                <Navigation aria-hidden className="size-4" /> Get directions
+              </a>
+            </div>
           ) : null}
+        </div>
 
-          <PrideHero pride={pride} className="mt-5" />
-
-          <ul aria-label={`What ${pride.title} is proud of`} className="mt-5 grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
-            {pride.places.map((place) => (
-              <li key={place.id} className="border-t border-foreground/10 pt-3">
-                <span className="block text-sm font-semibold text-foreground">{place.name}</span>
-                <span className="mt-0.5 block text-[13px] leading-snug text-muted-foreground">{place.line}</span>
+        {strip.length > 0 ? (
+          <ul aria-label={`Inside our ${pride.title} store`} className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+            {strip.map((p, i) => (
+              <li
+                key={p.src}
+                className={cn(
+                  "relative aspect-[4/3] min-w-0 overflow-hidden rounded-xl bg-muted",
+                  i === 0 && strip.length > 1 && "col-span-2 sm:col-span-1",
+                )}
+              >
+                <Image loader={photoLoader(p)} src={p.src} alt={p.alt} fill sizes={i === 0 ? "(min-width: 640px) 33vw, 100vw" : "(min-width: 640px) 33vw, 50vw"} className="object-cover" />
               </li>
             ))}
           </ul>
-        </div>
+        ) : null}
+
+        <PrideHero pride={pride} className="mt-5" />
+
+        <ul aria-label={`What ${pride.title} is proud of`} className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+          {pride.places.map((place) => (
+            <li key={place.id} className="min-w-0 border-t border-foreground/10 pt-3">
+              <span className="block text-sm font-semibold text-foreground">{place.name}</span>
+              <span className="mt-0.5 block text-[13px] leading-snug text-muted-foreground">{place.line}</span>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );

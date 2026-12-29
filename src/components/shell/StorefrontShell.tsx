@@ -256,7 +256,9 @@ export function StorefrontShell({
         >
           <Link
             href="/"
-            className="-ml-1 flex min-h-11 items-center rounded-lg px-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.97]"
+            // min-w-0: on 320–360px phones the name truncates instead of pushing
+            // the right-hand icons past the screen edge (page 365px wide).
+            className="-ml-1 flex min-h-11 min-w-0 items-center rounded-lg px-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.97]"
             aria-label="The Memory Deals home"
           >
             <Logo

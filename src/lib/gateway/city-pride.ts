@@ -11,7 +11,7 @@
  *
  * PICTURES: REAL photos only (the owner turned down AI-made art on 29 Dec
  * 2026). Drop the file in public/brand/ and add it here — `hero` for a wide
- * city photo, `image` on a place, `host.photo`, `store.storePhotos`. Give the
+ * city photo, `image` on a place, `store.storePhotos`, `store.teamPhoto`. Give the
  * real pixel size and a one-line alt text. Without a picture the layout
  * simply leaves the slot out, so nothing ever points at a missing file.
  */
@@ -49,21 +49,6 @@ export type PridePlace = {
 };
 
 /**
- * The person who welcomes shops on a city site's shop-code page (owner
- * request, 29 Dec 2026). REAL photos only — the owner turned down AI-made
- * portraits and panoramas ("looks AI generated"). `photo` is shown small
- * (an avatar / modest card), so a phone snapshot is enough; swap in a
- * sharper one by replacing the file and its size here.
- */
-export type PrideHost = {
-  photo: PrideImage;
-  /** Shown next to the picture, e.g. "Raghav". */
-  name: string;
-  /** e.g. "Owner, The Memory Deals Faridabad". */
-  role: string;
-};
-
-/**
  * The city's own shop (real, public facts only — the address is the one on
  * the shop's public Instagram bio). `storePhotos` are real photos of the
  * store; the page looks complete with none and fills a small gallery with
@@ -75,24 +60,20 @@ export type PrideStore = {
   /** Text for the Google Maps search link (defaults to the address). */
   mapsQuery?: string;
   storePhotos?: PrideImage[];
+  /**
+   * The team, cut out (transparent background) for the shop-code page hero
+   * — a PNG/WebP of the people standing, shown over a soft brand-coloured
+   * backdrop with a caption. Raghav (29 Dec 2026): "remove my photo, put the
+   * team photo". Left out until the edited file exists; the page then uses
+   * the shop photo instead.
+   */
+  teamPhoto?: PrideImage & { caption?: string };
 };
 
 /** A Google Maps search link for the store (opens the app on phones). */
 export function mapsLink(store: PrideStore): string {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(store.mapsQuery ?? store.address)}`;
 }
-
-export const RAGHAV_HOST: PrideHost = {
-  // A real photo of Raghav in the shop (29 Dec 2026), cropped, light levels only.
-  photo: {
-    src: "/brand/raghav-photo.webp",
-    width: 333,
-    height: 416,
-    alt: "Raghav, owner of The Memory Deals Faridabad, in his shop",
-  },
-  name: "Raghav",
-  role: "Owner, The Memory Deals Faridabad",
-};
 
 export type CityPrideEntry = {
   /** Display name of the city. */
@@ -101,8 +82,6 @@ export type CityPrideEntry = {
   aliases?: string[];
   /** Optional wide banner picture for the city. */
   hero?: PrideImage;
-  /** Optional host who welcomes shops on the shop-code page. */
-  host?: PrideHost;
   /** Optional: the city's own shop (address, real photos). */
   store?: PrideStore;
   /** The city's places, most loved first. */
@@ -112,7 +91,6 @@ export type CityPrideEntry = {
 export const CITY_PRIDE: readonly CityPrideEntry[] = [
   {
     city: "Faridabad",
-    host: RAGHAV_HOST,
     store: {
       // From the shop's public Instagram bio (@the_memory_deals).
       address: "Basement Shop No. 55, Sector 15, Faridabad, Haryana",
@@ -234,8 +212,6 @@ export type CityPride = {
   places: PridePlace[];
   /** The first matched city's banner picture, if it has one. */
   hero: PrideImage | null;
-  /** The first matched city's host, if it has one. */
-  host: PrideHost | null;
   /** The first matched city's own shop, if it has one. */
   store: PrideStore | null;
 };
@@ -280,7 +256,6 @@ export function pickCityPride(
 
   const cities = matched.map((e) => e.city);
   const hero = matched.find((e) => e.hero)?.hero ?? null;
-  const host = matched.find((e) => e.host)?.host ?? null;
   const store = matched.find((e) => e.store)?.store ?? null;
-  return { cities, title: joinCities(cities), places, hero, host, store };
+  return { cities, title: joinCities(cities), places, hero, store };
 }
