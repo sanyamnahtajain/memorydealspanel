@@ -1,5 +1,7 @@
 import { ArrowRight, Store } from "lucide-react";
 
+import { WrongSiteSignOut } from "@/components/storefront/WrongSiteSignOut";
+
 /**
  * Shown INSTEAD of the storefront when a signed-in shop opens a site that is
  * not its own (Raghav, 26 Dec: a Faridabad shop only uses the Faridabad site;
@@ -25,6 +27,7 @@ export function WrongSiteNotice({ href, siteLabel }: { href: string; siteLabel: 
           Go to {siteLabel}
           <ArrowRight className="size-4" aria-hidden />
         </a>
+        <WrongSiteSignOut />
       </div>
     </main>
   );

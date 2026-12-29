@@ -11,9 +11,11 @@ import { PERMISSIONS } from "@/lib/permissions";
 import { writeAudit } from "@/server/security/audit";
 import { createLimiter } from "@/server/security/ratelimit";
 import { entryGateSchema, normalizeEntryCode } from "@/lib/entry-gate";
+import type { OtherSite } from "@/lib/gateway/other-site";
 import {
   getEntryGate,
   hasPassedEntryGate,
+  otherSiteForRefusedCode,
   passEntryGate,
   storefrontGateEnabled,
   updateEntryGate,
@@ -67,7 +69,7 @@ const attemptSchema = z.object({
 /** Customer: try the shop code. Success remembers this device. */
 export async function enterShopCodeAction(
   input: z.input<typeof attemptSchema>,
-): Promise<ActionResult<{ passed: true }>> {
+): Promise<ActionResult<{ passed: true }> | { ok: false; error: string; otherSite: OtherSite }> {
   return guarded<{ passed: true }>(async () => {
     const { code } = attemptSchema.parse(input);
 
@@ -82,6 +84,15 @@ export async function enterShopCodeAction(
 
     const passed = await passEntryGate(code);
     if (!passed) {
+      // The code may open another site (typed on the wrong address).
+      const otherSite = await otherSiteForRefusedCode(code);
+      if (otherSite) {
+        return {
+          ok: false,
+          error: `This code is for ${otherSite.name}.`,
+          otherSite,
+        } as ActionResult<{ passed: true }>;
+      }
       return {
         ok: false,
         error: "That code is not right. Ask The Memory Deals for the shop code.",

@@ -4,7 +4,9 @@ import { cookies, headers } from "next/headers";
 import { prisma } from "@/server/db";
 import { resetSwrCache, swrCached } from "@/server/cache/swr";
 import { matchEntryCode, type GatewayEntryCode } from "@/lib/gateway/config";
-import { gatewayForHost, type GatewayRecord } from "@/server/services/gateways";
+import { gatewayForHost, listGatewaysCached, type GatewayRecord } from "@/server/services/gateways";
+import { otherSiteForCode, type OtherSite } from "@/lib/gateway/other-site";
+import { PRIMARY_SITE_URL } from "@/app/seo-site-url";
 import {
   ENTRY_GATE_OFF,
   entryCodeMatches,
@@ -259,4 +261,23 @@ export async function getProxyGate(host: string): Promise<{ enabled: boolean; to
   if (gateway) return { enabled: true, tokens: gatewayGateTokens(gateway) };
   const { gate, token } = await getEntryGateCached();
   return { enabled: gate.enabled, tokens: token ? [token] : [] };
+}
+
+/**
+ * After a refused code: does it open ANOTHER active site (Raj, 29 Dec)?
+ * Called only after the rate limiter, like passEntryGate. Fails to null.
+ */
+export async function otherSiteForRefusedCode(attempt: string): Promise<OtherSite | null> {
+  try {
+    const [here, gateways, mainGate] = await Promise.all([currentGateway(), listGatewaysCached(), getEntryGate()]);
+    return otherSiteForCode(attempt, {
+      currentGatewayId: here?.id ?? null,
+      gateways,
+      mainGate,
+      mainUrl: PRIMARY_SITE_URL,
+    });
+  } catch (error) {
+    console.error("[entry-gate] other-site lookup failed:", error);
+    return null;
+  }
 }

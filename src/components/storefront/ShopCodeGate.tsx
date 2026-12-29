@@ -114,6 +114,8 @@ export function ShopCodeGate({
   const [code, setCode] = React.useState("");
   const [phase, setPhase] = React.useState<Phase>("idle");
   const [error, setError] = React.useState<string | null>(null);
+  // The code opens another site (typed on the wrong address): name it, link it.
+  const [otherSite, setOtherSite] = React.useState<{ name: string; url: string } | null>(null);
 
   // Latest callback without re-arming the success timer.
   const onPassedRef = React.useRef(onPassed);
@@ -138,6 +140,7 @@ export function ShopCodeGate({
         return;
       }
       setError(null);
+      setOtherSite(null);
       setPhase("submitting");
       try {
         const result = await enterShopCodeAction({ code: attempt });
@@ -151,6 +154,7 @@ export function ShopCodeGate({
           setPhase("idle");
           // Server copy is customer-ready (wrong code / too many tries).
           setError(result.error);
+          setOtherSite("otherSite" in result && result.otherSite ? result.otherSite : null);
         }
       } catch {
         setPhase("idle");
@@ -224,12 +228,28 @@ export function ShopCodeGate({
               onChange={(event) => {
                 setCode(event.target.value);
                 setError(null);
+                setOtherSite(null);
               }}
               className="h-10 text-center font-medium tracking-widest uppercase"
             />
           </div>
 
-          {error ? (
+          {error && otherSite ? (
+            <div
+              id="shop-code-error"
+              role="alert"
+              className="flex flex-col gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2.5 text-sm text-foreground"
+            >
+              <p className="font-medium">{error}</p>
+              <p className="text-xs text-muted-foreground">Open that site and enter the code there.</p>
+              <a
+                href={otherSite.url}
+                className="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+              >
+                Open {otherSite.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+              </a>
+            </div>
+          ) : error ? (
             <p
               id="shop-code-error"
               role="alert"
